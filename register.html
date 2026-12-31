@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Student Registration - Student Management System</title>
+    <link rel="stylesheet" href="./css/style.css">
+    <style>
+        .login-wrapper {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 2rem;
+            background: radial-gradient(circle at 10% 20%, hsl(210, 40%, 96%) 0%, hsl(214, 32%, 91%) 90%);
+        }
+
+        .login-card {
+            width: 100%;
+            max-width: 480px;
+            border-radius: var(--radius-lg);
+            box-shadow: var(--shadow-lg);
+            background-color: var(--surface-color);
+            border: 1px solid var(--border-color);
+            padding: 2.5rem;
+            animation: fadeIn 0.5s ease-out;
+        }
+
+        .login-header {
+            text-align: center;
+            margin-bottom: 1.5rem;
+        }
+
+        .login-logo {
+            color: var(--primary);
+            margin-bottom: 0.5rem;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            background-color: var(--primary-light);
+            padding: 12px;
+            border-radius: var(--radius-sm);
+        }
+
+        .login-header h2 {
+            font-size: 1.5rem;
+            margin-bottom: 0.25rem;
+        }
+
+        .login-header p {
+            font-size: 0.875rem;
+        }
+
+        .auth-footer-links {
+            margin-top: 1.5rem;
+            padding-top: 1.25rem;
+            border-top: 1px solid var(--border-color);
+            text-align: center;
+            font-size: 0.875rem;
+            color: var(--text-muted);
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .auth-footer-links a {
+            color: var(--primary);
+            font-weight: 600;
+        }
+
+        .auth-footer-links a:hover {
+            text-decoration: underline;
+        }
+
+        .form-row-two {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1rem;
+        }
+
+        @media (max-width: 540px) {
+            .form-row-two {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+                transform: translateY(15px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .svg-icon {
+            width: 28px;
+            height: 28px;
+            fill: none;
+            stroke: currentColor;
+            stroke-width: 2.5;
+            stroke-linecap: round;
+            stroke-linejoin: round;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="login-wrapper">
+        <div class="login-card">
+
+            <div class="login-header">
+                <div class="login-logo">
+                    <svg class="svg-icon" viewBox="0 0 24 24">
+                        <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+                        <circle cx="8.5" cy="7" r="4"></circle>
+                        <line x1="20" y1="8" x2="20" y2="14"></line>
+                        <line x1="23" y1="11" x2="17" y2="11"></line>
+                    </svg>
+                </div>
+                <h2>Student Registration</h2>
+                <p>Accounts remain pending until approved by an administrator</p>
+            </div>
+
+            <div id="register-alert" class="alert alert-danger" style="display: none;">
+                <span id="register-alert-text"></span>
+            </div>
+
+            <form id="register-form" novalidate>
+                <div class="form-row-two">
+                    <div class="form-group">
+                        <label for="roll" class="form-label">Roll Number</label>
+                        <input
+                            type="text"
+                            id="roll"
+                            class="form-control"
+                            placeholder="e.g., 101"
+                            inputmode="numeric"
+                            required
+                        >
+                        <div class="invalid-feedback">Enter a valid positive roll number.</div>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="phone" class="form-label">Phone Number</label>
+                        <input
+                            type="text"
+                            id="phone"
+                            class="form-control"
+                            placeholder="10-digit number"
+                            inputmode="numeric"
+                            maxlength="10"
+                            required
+                        >
+                        <div class="invalid-feedback">Enter a valid 10-digit phone number.</div>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label for="name" class="form-label">Full Name</label>
+                    <input
+                        type="text"
+                        id="name"
+                        class="form-control"
+                        placeholder="e.g., Aarav Sharma"
+                        required
+                    >
+                    <div class="invalid-feedback">Full name is required.</div>
+                </div>
+
+                <div class="form-group">
+                    <label for="branch" class="form-label">Branch / Course</label>
+                    <input
+                        type="text"
+                        id="branch"
+                        class="form-control"
+                        placeholder="e.g., Computer Science"
+                        required
+                    >
+                    <div class="invalid-feedback">Branch is required.</div>
+                </div>
+
+                <div class="form-row-two">
+                    <div class="form-group">
+                        <label for="reg-password" class="form-label">Password</label>
+                        <input
+                            type="password"
+                            id="reg-password"
+                            class="form-control"
+                            placeholder="Min 6 characters"
+                            autocomplete="new-password"
+                            required
+                        >
+                        <div class="invalid-feedback">Password must be at least 6 characters.</div>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="reg-confirm-password" class="form-label">Confirm Password</label>
+                        <input
+                            type="password"
+                            id="reg-confirm-password"
+                            class="form-control"
+                            placeholder="Re-enter password"
+                            autocomplete="new-password"
+                            required
+                        >
+                        <div class="invalid-feedback">Passwords must match.</div>
+                    </div>
+                </div>
+
+                <button type="submit" id="register-submit-btn" class="btn btn-primary" style="width: 100%; margin-top: 0.5rem;">
+                    Submit Registration
+                </button>
+            </form>
+
+            <div class="auth-footer-links">
+                <div>Already have an account? <a href="./login.html">Sign in here</a></div>
+                <div><a href="./index.html">Back to Home</a></div>
+            </div>
+
+        </div>
+    </div>
+
+    <script src="./js/validation.js"></script>
+    <script src="./js/api.js"></script>
+    <script src="./js/script.js"></script>
+</body>
+</html>

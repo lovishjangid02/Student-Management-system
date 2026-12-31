@@ -2,40 +2,19 @@
  * ==========================================================================
  * STUDENT MANAGEMENT SYSTEM - ATTENDANCE CONTROLLER (attendance.js)
  * ==========================================================================
- * Handles daily attendance recording, saving/loading from backend API and
- * localStorage, "Mark All" bulk actions, live summary stats, and toasts.
  */
 
-// ---------- Scope Variables ----------
 let studentsList = [];
 let attendanceDB = {};
 
-// ---------- 2nd Year CSE Subjects ----------
-const CS_SUBJECTS = [
-    "Data Structures & Algorithms",
-    "Database Management Systems",
-    "Operating Systems",
-    "Object Oriented Programming",
-    "Computer Networks",
-    "Discrete Mathematics",
-    "Software Engineering",
-    "Theory of Computation",
-    "Digital Electronics",
-    "Computer Organization"
-];
-
 document.addEventListener('DOMContentLoaded', async () => {
-    // 1. DATABASE LOAD VIA EDU API
-    if (window.EduApi) {
-        await window.EduApi.init();
-        studentsList = await window.EduApi.getStudents();
-        attendanceDB = await window.EduApi.getAttendance();
-    } else {
-        studentsList = JSON.parse(localStorage.getItem('students')) || [];
-        attendanceDB = JSON.parse(localStorage.getItem('attendance')) || {};
-    }
+    if (!window.EduApi) return;
+    const auth = await window.EduApi.init();
+    if (!auth.authenticated || auth.role !== 'admin') return;
 
-    // 2. SET DEFAULT DATE TO TODAY
+    studentsList = await window.EduApi.getStudents();
+    attendanceDB = await window.EduApi.getAttendance();
+
     const dateInput = document.getElementById('attendance-date');
     if (dateInput) {
         const today = new Date();
@@ -45,12 +24,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         dateInput.value = `${yyyy}-${mm}-${dd}`;
     }
 
-    // 3. BIND EVENT LISTENERS
     const subjectSelect = document.getElementById('subject-select');
     const markAllSelect = document.getElementById('mark-all-select');
     const saveBtn = document.getElementById('save-attendance-btn');
 
-    // Render table when subject or date changes
     if (subjectSelect) {
         subjectSelect.addEventListener('change', renderAttendanceTable);
     }
@@ -58,7 +35,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         dateInput.addEventListener('change', renderAttendanceTable);
     }
 
-    // Mark All bulk action
     if (markAllSelect) {
         markAllSelect.addEventListener('change', () => {
             const status = markAllSelect.value;
@@ -74,18 +50,13 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
     }
 
-    // Save attendance
     if (saveBtn) {
         saveBtn.addEventListener('click', saveAttendance);
     }
 
-    // 4. INITIAL STAT UPDATE
     updateSummaryStats();
 });
 
-/**
- * Renders the attendance table for the currently selected subject + date.
- */
 function renderAttendanceTable() {
     const tableBody = document.getElementById('attendance-table-body');
     const subjectSelect = document.getElementById('subject-select');
@@ -126,29 +97,30 @@ function renderAttendanceTable() {
     tableBody.innerHTML = '';
 
     studentsList.forEach(student => {
-        const savedStatus = savedForSubject[student.roll] || '';
+        const rollSafe = parseInt(student.roll, 10);
+        const savedStatus = savedForSubject[rollSafe] || '';
         const row = document.createElement('tr');
 
         row.innerHTML = `
-            <td><strong>${student.roll}</strong></td>
-            <td>${student.name}</td>
-            <td><span class="badge-branch">${student.branch}</span></td>
+            <td><strong>${window.escapeHtml(rollSafe)}</strong></td>
+            <td>${window.escapeHtml(student.name)}</td>
+            <td><span class="badge-branch">${window.escapeHtml(student.branch)}</span></td>
             <td style="text-align:center;">
                 <div class="status-group">
-                    <input type="radio" name="status-${student.roll}" value="present"
-                        class="status-radio" id="present-${student.roll}"
+                    <input type="radio" name="status-${rollSafe}" value="present"
+                        class="status-radio" id="present-${rollSafe}"
                         ${savedStatus === 'present' ? 'checked' : ''}>
-                    <label for="present-${student.roll}" class="status-label">Present</label>
+                    <label for="present-${rollSafe}" class="status-label">Present</label>
 
-                    <input type="radio" name="status-${student.roll}" value="absent"
-                        class="status-radio" id="absent-${student.roll}"
+                    <input type="radio" name="status-${rollSafe}" value="absent"
+                        class="status-radio" id="absent-${rollSafe}"
                         ${savedStatus === 'absent' ? 'checked' : ''}>
-                    <label for="absent-${student.roll}" class="status-label">Absent</label>
+                    <label for="absent-${rollSafe}" class="status-label">Absent</label>
 
-                    <input type="radio" name="status-${student.roll}" value="late"
-                        class="status-radio" id="late-${student.roll}"
+                    <input type="radio" name="status-${rollSafe}" value="late"
+                        class="status-radio" id="late-${rollSafe}"
                         ${savedStatus === 'late' ? 'checked' : ''}>
-                    <label for="late-${student.roll}" class="status-label">Late</label>
+                    <label for="late-${rollSafe}" class="status-label">Late</label>
                 </div>
             </td>
         `;
@@ -164,9 +136,6 @@ function renderAttendanceTable() {
     updateSummaryStats();
 }
 
-/**
- * Saves the current attendance grid into backend database & localStorage.
- */
 async function saveAttendance() {
     const subjectSelect = document.getElementById('subject-select');
     const dateInput = document.getElementById('attendance-date');
@@ -201,24 +170,20 @@ async function saveAttendance() {
         return;
     }
 
-    // Save to local attendance cache
+    const res = await window.EduApi.saveAttendance(selectedDate, selectedSubject, attendanceRecord);
+    if (!res.success) {
+        showToast(res.message || 'Failed to save attendance.', true);
+        return;
+    }
+
     if (!attendanceDB[selectedDate]) {
         attendanceDB[selectedDate] = {};
     }
     attendanceDB[selectedDate][selectedSubject] = attendanceRecord;
-    localStorage.setItem('attendance', JSON.stringify(attendanceDB));
-
-    // Save to Python backend & data/database.json
-    if (window.EduApi) {
-        await window.EduApi.saveAttendance(selectedDate, selectedSubject, attendanceRecord);
-    }
 
     showToast(`Attendance saved for "${selectedSubject}" on ${selectedDate}.`);
 }
 
-/**
- * Updates the summary stat cards at the top based on current selections.
- */
 function updateSummaryStats() {
     const totalEl = document.getElementById('att-stat-total');
     const presentEl = document.getElementById('att-stat-present');
@@ -240,19 +205,14 @@ function updateSummaryStats() {
     if (lateEl) lateEl.textContent = late;
 }
 
-/**
- * Shows temporary toast notification banner.
- */
 function showToast(msg, isError = false) {
     const toast = document.getElementById('toast-notification');
     const toastText = document.getElementById('toast-text');
     if (!toast || !toastText) return;
 
     toastText.textContent = msg;
-
     toast.classList.remove('alert-success', 'alert-danger');
     toast.classList.add(isError ? 'alert-danger' : 'alert-success');
-
     toast.style.display = 'flex';
 
     setTimeout(() => {

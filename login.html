@@ -4,10 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Login - Student Management System</title>
-    <!-- Relative stylesheet path -->
     <link rel="stylesheet" href="./css/style.css">
     <style>
-        /* Specific page wrapper to center-align the login card */
         .login-wrapper {
             flex: 1;
             display: flex;
@@ -19,7 +17,7 @@
 
         .login-card {
             width: 100%;
-            max-width: 420px;
+            max-width: 440px;
             border-radius: var(--radius-lg);
             box-shadow: var(--shadow-lg);
             background-color: var(--surface-color);
@@ -30,7 +28,7 @@
 
         .login-header {
             text-align: center;
-            margin-bottom: 2rem;
+            margin-bottom: 1.5rem;
         }
 
         .login-logo {
@@ -53,20 +51,54 @@
             font-size: 0.875rem;
         }
 
-        /* Demo credentials helper panel */
-        .credentials-helper {
-            background-color: var(--primary-light);
-            border: 1px dashed var(--border-focus);
+        .login-tabs {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 6px;
+            background-color: var(--bg-color);
+            padding: 4px;
             border-radius: var(--radius-sm);
-            padding: 10px 12px;
-            margin-top: 1.5rem;
-            font-size: 0.8rem;
-            color: var(--text-muted);
-            text-align: left;
+            border: 1px solid var(--border-color);
+            margin-bottom: 1.5rem;
         }
 
-        .credentials-helper strong {
+        .login-tab-btn {
+            padding: 0.6rem 0.75rem;
+            font-size: 0.9rem;
+            font-weight: 600;
+            border: none;
+            background: transparent;
+            color: var(--text-muted);
+            border-radius: 4px;
+            cursor: pointer;
+            transition: all var(--transition-fast);
+        }
+
+        .login-tab-btn.active {
+            background-color: var(--surface-color);
             color: var(--primary);
+            box-shadow: var(--shadow-sm);
+        }
+
+        .auth-footer-links {
+            margin-top: 1.5rem;
+            padding-top: 1.25rem;
+            border-top: 1px solid var(--border-color);
+            text-align: center;
+            font-size: 0.875rem;
+            color: var(--text-muted);
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .auth-footer-links a {
+            color: var(--primary);
+            font-weight: 600;
+        }
+
+        .auth-footer-links a:hover {
+            text-decoration: underline;
         }
 
         @keyframes fadeIn {
@@ -95,7 +127,7 @@
 
     <div class="login-wrapper">
         <div class="login-card">
-            
+
             <div class="login-header">
                 <div class="login-logo">
                     <svg class="svg-icon" viewBox="0 0 24 24">
@@ -103,61 +135,68 @@
                     </svg>
                 </div>
                 <h2>Welcome Back</h2>
-                <p>Sign in to access your administrative panel</p>
+                <p id="login-subtitle">Sign in to access your administrative panel</p>
             </div>
 
-            <!-- Error alert box (hidden by default) -->
+            <!-- Role Tabs -->
+            <div class="login-tabs" role="tablist">
+                <button type="button" class="login-tab-btn active" data-role="admin" role="tab" aria-selected="true">
+                    Admin
+                </button>
+                <button type="button" class="login-tab-btn" data-role="student" role="tab" aria-selected="false">
+                    Student
+                </button>
+            </div>
+
+            <!-- Error alert box -->
             <div id="login-alert" class="alert alert-danger" style="display: none;">
                 <span id="alert-text">Invalid credentials. Please try again.</span>
             </div>
 
             <!-- Login Form -->
             <form id="login-form" novalidate>
-                <!-- Email Field -->
+                <input type="hidden" id="login-role" value="admin">
+
                 <div class="form-group">
-                    <label for="email" class="form-label">Email Address</label>
-                    <input 
-                        type="email" 
-                        id="email" 
-                        class="form-control" 
-                        placeholder="e.g., admin@gmail.com" 
+                    <label for="identifier" id="identifier-label" class="form-label">Admin ID (Email)</label>
+                    <input
+                        type="text"
+                        id="identifier"
+                        class="form-control"
+                        placeholder="name@example.com"
+                        inputmode="email"
                         autocomplete="email"
                         required
                     >
-                    <div class="invalid-feedback">A valid email address is required.</div>
+                    <div class="invalid-feedback" id="identifier-feedback">Admin email is required.</div>
                 </div>
 
-                <!-- Password Field -->
                 <div class="form-group">
                     <label for="password" class="form-label">Password</label>
-                    <input 
-                        type="password" 
-                        id="password" 
-                        class="form-control" 
-                        placeholder="••••••••" 
+                    <input
+                        type="password"
+                        id="password"
+                        class="form-control"
+                        placeholder="••••••••"
                         autocomplete="current-password"
                         required
                     >
-                    <div class="invalid-feedback">Password is required (min 6 characters).</div>
+                    <div class="invalid-feedback">Password is required.</div>
                 </div>
 
-                <!-- Submit Button -->
-                <button type="submit" class="btn btn-primary" style="width: 100%; margin-top: 0.5rem;">
+                <button type="submit" id="login-submit-btn" class="btn btn-primary" style="width: 100%; margin-top: 0.5rem;">
                     Sign In
                 </button>
             </form>
 
-            <!-- Offline Credentials Helper Box -->
-            <div class="credentials-helper">
-                💡 <strong>Credentials Info:</strong><br>
-                • Use any valid <strong>Gmail/Email</strong> address.<br>
-                • Password must be at least <strong>6 characters</strong>.
+            <div class="auth-footer-links">
+                <div>New student? <a href="./register.html">Register for an account</a></div>
+                <div><a href="./index.html">Back to Home</a></div>
             </div>
 
         </div>
     </div>
 
-    <!-- Relative paths for JavaScript validation & auth controllers -->
     <script src="./js/validation.js"></script>
     <script src="./js/api.js"></script>
     <script src="./js/script.js"></script>

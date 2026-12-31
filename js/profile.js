@@ -2,18 +2,17 @@
  * ==========================================================================
  * STUDENT MANAGEMENT SYSTEM - PROFILE CONTROLLER (profile.js)
  * ==========================================================================
- * Handles admin profile information, password updating, local storage statistics,
- * danger zone data cleaning, and session updates connected to backend JSON database.
  */
 
+let currentProfile = {};
+
 document.addEventListener('DOMContentLoaded', async () => {
-    // 1. INITIAL LOAD VIA API
-    if (window.EduApi) {
-        await window.EduApi.init();
-    }
+    if (!window.EduApi) return;
+    const auth = await window.EduApi.init();
+    if (!auth.authenticated || auth.role !== 'admin') return;
+
     await loadProfileInfo();
 
-    // 2. BIND EVENT LISTENERS
     const profileForm = document.getElementById('profile-form');
     const passwordForm = document.getElementById('password-form');
     const resetProfileBtn = document.getElementById('reset-profile-btn');
@@ -44,112 +43,90 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 });
 
-/**
- * Loads profile details and sets up displays, metrics, and input values.
- */
 async function loadProfileInfo() {
-    const userEmail = localStorage.getItem('loggedInUserEmail') || "admin@gmail.com";
+    currentProfile = await window.EduApi.getProfile();
+    const stats = await window.EduApi.getStats();
 
-    // Setup or retrieve admin info object
-    let adminProfile = {};
-    if (window.EduApi) {
-        adminProfile = await window.EduApi.getProfile();
-    } else {
-        adminProfile = JSON.parse(localStorage.getItem('adminProfile')) || {};
-    }
-    
-    // Default fallback values if not set
-    if (!adminProfile.name) adminProfile.name = "Administrator";
-    if (!adminProfile.role) adminProfile.role = "Academic Administrator";
-    if (!adminProfile.department) adminProfile.department = "Computer Science & Engineering";
-    if (!adminProfile.joinDate) {
-        const today = new Date();
-        adminProfile.joinDate = today.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
-        localStorage.setItem('adminProfile', JSON.stringify(adminProfile));
-    }
+    const adminName = currentProfile.name || "Administrator";
+    const adminId = currentProfile.adminId || "";
+    const adminEmail = currentProfile.email || adminId || "—";
+    const adminRole = currentProfile.role || "Academic Administrator";
+    const adminDept = currentProfile.department || "Computer Science & Engineering";
+    const joinDate = currentProfile.joinDate || "—";
 
-    // Fill form elements
     const nameInput = document.getElementById('profile-name-input');
     const emailInput = document.getElementById('profile-email-input');
     const roleInput = document.getElementById('profile-role-input');
     const deptInput = document.getElementById('profile-department-input');
 
-    if (nameInput) nameInput.value = adminProfile.name;
-    if (emailInput) emailInput.value = userEmail;
-    if (roleInput) roleInput.value = adminProfile.role;
-    if (deptInput) deptInput.value = adminProfile.department;
+    if (nameInput) nameInput.value = adminName;
+    if (emailInput) emailInput.value = adminEmail;
+    if (roleInput) roleInput.value = adminRole;
+    if (deptInput) deptInput.value = adminDept;
 
-    // Fill display card elements
     const nameLarge = document.getElementById('profile-display-name');
+    const roleLarge = document.getElementById('profile-display-role');
     const emailDisplay = document.getElementById('profile-email-display');
     const joinDateDisplay = document.getElementById('profile-join-date');
     const avatarLarge = document.getElementById('profile-avatar-large');
+    const studentCountEl = document.getElementById('profile-student-count');
+    const recordsCountEl = document.getElementById('profile-records-count');
 
-    if (nameLarge) nameLarge.textContent = adminProfile.name;
-    if (emailDisplay) emailDisplay.textContent = userEmail;
-    if (joinDateDisplay) joinDateDisplay.textContent = adminProfile.joinDate;
-    if (avatarLarge) avatarLarge.textContent = adminProfile.name.charAt(0).toUpperCase();
+    if (nameLarge) nameLarge.textContent = adminName;
+    if (roleLarge) roleLarge.textContent = adminRole;
+    if (emailDisplay) {
+        emailDisplay.textContent = (currentProfile.email && adminId && currentProfile.email.toLowerCase() !== adminId.toLowerCase())
+            ? `${adminId} (${currentProfile.email})`
+            : adminEmail;
+    }
+    if (joinDateDisplay) joinDateDisplay.textContent = joinDate;
+    if (avatarLarge) avatarLarge.textContent = adminName.charAt(0).toUpperCase();
 
-    // Load database metrics
-    updateDatabaseMetrics();
-
-    // Load LocalStorage utilization
-    updateStorageMeter();
+    if (stats && stats.success) {
+        if (studentCountEl) studentCountEl.textContent = stats.totalStudents || 0;
+        if (recordsCountEl) recordsCountEl.textContent = stats.totalGrades || 0;
+    }
 }
 
-/**
- * Saves modified Account Details to backend database & localStorage.
- */
 async function saveProfileDetails(e) {
     e.preventDefault();
 
     const nameInput = document.getElementById('profile-name-input');
     const roleInput = document.getElementById('profile-role-input');
     const deptInput = document.getElementById('profile-department-input');
-
     const profileForm = document.getElementById('profile-form');
+
     if (!validateFormInputs(profileForm)) {
         return;
     }
 
-    let adminProfile = JSON.parse(localStorage.getItem('adminProfile')) || {};
-    adminProfile.name = nameInput.value.trim();
-    adminProfile.role = roleInput.value.trim();
-    adminProfile.department = deptInput.value.trim();
+    const updated = {
+        ...currentProfile,
+        name: nameInput.value.trim(),
+        role: roleInput.value.trim(),
+        department: deptInput.value.trim()
+    };
 
-    localStorage.setItem('adminProfile', JSON.stringify(adminProfile));
-
-    if (window.EduApi) {
-        await window.EduApi.saveProfile(adminProfile);
+    const res = await window.EduApi.saveProfile(updated);
+    if (!res.success) {
+        showToast(res.message || 'Failed to update profile.', true);
+        return;
     }
 
-    const nameLarge = document.getElementById('profile-display-name');
-    const avatarLarge = document.getElementById('profile-avatar-large');
-    if (nameLarge) nameLarge.textContent = adminProfile.name;
-    if (avatarLarge) avatarLarge.textContent = adminProfile.name.charAt(0).toUpperCase();
-
+    currentProfile = res.profile || updated;
+    await loadProfileInfo();
     showToast('Profile settings updated successfully!');
 }
 
-/**
- * Updates the user's login password.
- */
-function updatePassword(e) {
+async function updatePassword(e) {
     e.preventDefault();
 
     const currentPass = document.getElementById('current-password');
     const newPass = document.getElementById('new-password');
     const confirmPass = document.getElementById('confirm-password');
-
     const passwordForm = document.getElementById('password-form');
+
     if (!validateFormInputs(passwordForm)) {
-        return;
-    }
-
-    const savedPassword = localStorage.getItem('adminPassword') || 'admin123';
-
-    if (currentPass.value !== savedPassword) {
-        showError(currentPass, 'Incorrect current password.');
         return;
     }
 
@@ -163,130 +140,56 @@ function updatePassword(e) {
         return;
     }
 
-    localStorage.setItem('adminPassword', newPass.value);
+    const res = await window.EduApi.changeAdminPassword(currentPass.value, newPass.value);
+    if (!res.ok || !res.success) {
+        showError(currentPass, res.message || 'Failed to update password.');
+        showToast(res.message || 'Failed to update password.', true);
+        return;
+    }
 
     currentPass.value = '';
     newPass.value = '';
     confirmPass.value = '';
 
-    showToast('Password updated successfully!');
+    showToast('Admin password updated successfully!');
 }
 
-/**
- * Scans localStorage tables to update UI metrics.
- */
-function updateDatabaseMetrics() {
-    const students = JSON.parse(localStorage.getItem('students')) || [];
-    const attendance = JSON.parse(localStorage.getItem('attendance')) || {};
-    const results = JSON.parse(localStorage.getItem('results')) || {};
-
-    const studentCountEl = document.getElementById('profile-student-count');
-    const recordsCountEl = document.getElementById('profile-records-count');
-
-    if (studentCountEl) studentCountEl.textContent = students.length;
-
-    let totalRecords = 0;
-
-    Object.keys(attendance).forEach(date => {
-        const subObj = attendance[date] || {};
-        Object.keys(subObj).forEach(subject => {
-            if (typeof subObj[subject] === 'object') {
-                totalRecords += Object.keys(subObj[subject]).length;
-            } else {
-                totalRecords++;
-            }
-        });
-    });
-
-    if (Array.isArray(results)) {
-        totalRecords += results.length;
-    } else if (typeof results === 'object') {
-        Object.keys(results).forEach(subject => {
-            totalRecords += Object.keys(results[subject] || {}).length;
-        });
-    }
-
-    if (recordsCountEl) recordsCountEl.textContent = totalRecords;
-}
-
-/**
- * Calculates current LocalStorage size and displays in meter.
- */
-function updateStorageMeter() {
-    let totalBytes = 0;
-    for (let x in localStorage) {
-        if (localStorage.hasOwnProperty(x)) {
-            totalBytes += ((localStorage[x].length + x.length) * 2);
-        }
-    }
-
-    const quotaBytes = 5 * 1024 * 1024;
-    const percentage = ((totalBytes / quotaBytes) * 100).toFixed(4);
-
-    const fillBar = document.getElementById('storage-bar-fill');
-    const label = document.getElementById('storage-label');
-
-    if (fillBar) {
-        fillBar.style.width = `${Math.max(percentage * 5, 2.5)}%`;
-    }
-
-    if (label) {
-        const kbSize = (totalBytes / 1024).toFixed(2);
-        label.textContent = `${kbSize} KB used of 5,120 KB quota (${(totalBytes / quotaBytes * 100).toFixed(2)}%)`;
-    }
-}
-
-/**
- * Deletes all student, attendance, and results datasets.
- */
 async function clearAllStudentData() {
-    const confirmation = confirm("WARNING: This will permanently delete all students, attendance sheets, and academic results. This action CANNOT be undone. Are you sure you want to proceed?");
-    
-    if (confirmation) {
-        localStorage.setItem('students', JSON.stringify([]));
-        localStorage.setItem('attendance', JSON.stringify({}));
-        localStorage.setItem('results', JSON.stringify({}));
-        
-        if (window.EduApi) {
-            await window.EduApi.resetDatabase('clear_students');
-        }
+    const confirmation = confirm("WARNING: This will permanently delete all students, attendance sheets, results, and student accounts. This action CANNOT be undone. Are you sure?");
+    if (!confirmation) return;
 
-        await loadProfileInfo();
-        showToast('All student records, attendance sheets, and grades have been cleared.', true);
+    const res = await window.EduApi.resetDatabase('clear_students');
+    if (!res.success) {
+        showToast(res.message || 'Failed to clear data.', true);
+        return;
     }
+
+    await loadProfileInfo();
+    showToast('All student records, attendance sheets, grades, and student accounts have been cleared.', true);
 }
 
-/**
- * Clears all entries and triggers reset.
- */
 async function triggerFactoryReset() {
-    const confirmation = confirm("CRITICAL WARNING: This will completely wipe all local configurations, passwords, and databases, restoring the application to a fresh installation. You will be logged out immediately. Do you wish to proceed?");
-    
-    if (confirmation) {
-        if (window.EduApi) {
-            await window.EduApi.resetDatabase('factory_reset');
-        }
-        localStorage.clear();
-        showToast('Factory reset complete. Redirecting...', true);
-        setTimeout(() => {
-            window.location.href = './login.html';
-        }, 1500);
+    const confirmation = confirm("CRITICAL WARNING: This will reset the database to factory defaults and remove student accounts (your admin account remains). Do you wish to proceed?");
+    if (!confirmation) return;
+
+    const res = await window.EduApi.resetDatabase('factory_reset');
+    if (!res.success) {
+        showToast(res.message || 'Factory reset failed.', true);
+        return;
     }
+
+    await loadProfileInfo();
+    showToast('Factory reset complete.');
 }
 
-/**
- * Shows temporary toast notification banners.
- */
 function showToast(msg, isWarning = false) {
     const toast = document.getElementById('toast-notification');
     const toastText = document.getElementById('toast-text');
     if (!toast || !toastText) return;
 
     toastText.textContent = msg;
-
     toast.classList.remove('alert-success', 'alert-danger');
     toast.classList.add(isWarning ? 'alert-danger' : 'alert-success');
-
     toast.style.display = 'flex';
 
     setTimeout(() => {

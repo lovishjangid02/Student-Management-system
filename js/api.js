@@ -1,86 +1,76 @@
 /**
  * ==========================================================================
- * EDU PORTAL - API CLIENT & DATABASE CONNECTOR (api.js)
+ * EDU PORTAL - API CLIENT (api.js)
  * ==========================================================================
- * Provides seamless communication between frontend and Python Flask backend.
- * Features:
- * - Real-time synchronization with data/database.json
- * - Automatic backend discovery & graceful fallback to local storage
- * - Visual connection indicator in header
- * - Full CRUD methods for Students, Attendance, Results, Stats, and Profile
+ * Communicates strictly with the Flask backend using HttpOnly session cookies
+ * and CSRF tokens. Offline localStorage database caching is disabled.
  */
 
 (function () {
+    function escapeHtml(value) {
+        if (value === null || value === undefined) return "";
+        return String(value)
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#039;");
+    }
+
+    window.escapeHtml = escapeHtml;
+
     const EduApi = {
-        baseUrl: "http://127.0.0.1:5000",
-        isOnline: false,
-        initialized: false,
+        baseUrl: "",
+        csrfToken: "",
+        authState: { authenticated: false, role: null, user: null },
+        _initPromise: null,
 
-        /**
-         * Initializes API connection and checks server status
-         */
         async init() {
-            if (this.initialized) return;
-            this.initialized = true;
-
-            // If page is served via http/https on any port, check origin first
-            if (window.location.protocol === "http:" || window.location.protocol === "https:") {
-                this.baseUrl = window.location.origin;
-            } else {
-                this.baseUrl = "http://127.0.0.1:5000";
-            }
-
-            try {
-                // Check if current origin or default port 5000 has the backend
-                let connected = await this.testConnection(this.baseUrl);
-                if (!connected && this.baseUrl !== "http://127.0.0.1:5000") {
-                    // Try fallback port 5000 if served from LiveServer or different port
-                    connected = await this.testConnection("http://127.0.0.1:5000");
-                    if (connected) {
-                        this.baseUrl = "http://127.0.0.1:5000";
-                    }
-                }
-
-                this.isOnline = connected;
-                if (this.isOnline) {
-                    console.log("%c[EduPortal] Connected to Python Backend at: " + this.baseUrl, "color: #10b981; font-weight: bold;");
-                    // Sync local storage from backend JSON database
-                    await this.syncFromBackend();
+            if (this._initPromise) return this._initPromise;
+            this._initPromise = (async () => {
+                if (window.location.protocol === "http:" || window.location.protocol === "https:") {
+                    this.baseUrl = window.location.origin;
                 } else {
-                    console.warn("[EduPortal] Python Backend not detected. Using LocalStorage fallback mode.");
+                    this.baseUrl = "http://127.0.0.1:5000";
                 }
-            } catch (err) {
-                console.warn("[EduPortal] Backend check failed, offline mode active.", err);
-                this.isOnline = false;
-            }
 
-            this.renderConnectionIndicator();
+                await this.refreshAuthState();
+                this.renderConnectionIndicator();
+                return this.authState;
+            })();
+            return this._initPromise;
         },
 
-        async testConnection(url) {
+        async refreshAuthState() {
             try {
-                const controller = new AbortController();
-                const timeoutId = setTimeout(() => controller.abort(), 2000);
-                const res = await fetch(`${url}/api/health`, {
+                const res = await fetch(`${this.baseUrl}/api/auth/me`, {
                     method: "GET",
-                    headers: { "Content-Type": "application/json" },
-                    signal: controller.signal
+                    credentials: "same-origin",
+                    headers: { "Accept": "application/json" }
                 });
-                clearTimeout(timeoutId);
-                return res.ok;
-            } catch (e) {
-                return false;
+                if (!res.ok) {
+                    this.authState = { authenticated: false, role: null, user: null };
+                    return this.authState;
+                }
+                const data = await res.json();
+                this.csrfToken = data.csrfToken || "";
+                this.authState = {
+                    authenticated: Boolean(data.authenticated),
+                    role: data.role || null,
+                    user: data.user || null
+                };
+                return this.authState;
+            } catch (err) {
+                console.error("[EduPortal] Failed to check session:", err);
+                this.authState = { authenticated: false, role: null, user: null };
+                return this.authState;
             }
         },
 
-        /**
-         * Renders a sleek connection pill in the dashboard header
-         */
         renderConnectionIndicator() {
             const headerActions = document.querySelector(".header-right") || document.querySelector(".header-actions");
             if (!headerActions) return;
 
-            // Avoid duplicate pills
             let indicator = document.getElementById("backend-status-pill");
             if (!indicator) {
                 indicator = document.createElement("div");
@@ -97,370 +87,254 @@
                 headerActions.prepend(indicator);
             }
 
-            if (this.isOnline) {
-                indicator.style.backgroundColor = "rgba(16, 185, 129, 0.12)";
-                indicator.style.color = "#059669";
-                indicator.style.border = "1px solid rgba(16, 185, 129, 0.3)";
-                indicator.innerHTML = '<span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#10b981;"></span> Backend: JSON DB';
-                indicator.title = "Connected to Python Flask backend & database.json";
-            } else {
-                indicator.style.backgroundColor = "rgba(245, 158, 11, 0.12)";
-                indicator.style.color = "#d97706";
-                indicator.style.border = "1px solid rgba(245, 158, 11, 0.3)";
-                indicator.innerHTML = '<span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#f59e0b;"></span> Local Mode';
-                indicator.title = "Python backend not running on port 5000. Changes saved locally.";
-            }
+            indicator.style.backgroundColor = "rgba(16, 185, 129, 0.12)";
+            indicator.style.color = "#059669";
+            indicator.style.border = "1px solid rgba(16, 185, 129, 0.3)";
+            indicator.innerHTML = '<span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#10b981;"></span> Server Session';
+            indicator.title = "Connected to Flask server with secure session authentication";
         },
 
-        /**
-         * Pulls full JSON database from Python backend and synchronizes localStorage
-         */
-        async syncFromBackend() {
-            if (!this.isOnline) return;
-            try {
-                const res = await fetch(`${this.baseUrl}/api/database`);
-                if (res.ok) {
-                    const data = await res.json();
-                    if (data.students) localStorage.setItem("students", JSON.stringify(data.students));
-                    if (data.attendance) localStorage.setItem("attendance", JSON.stringify(data.attendance));
-                    if (data.results) localStorage.setItem("results", JSON.stringify(data.results));
-                    if (data.adminProfile) localStorage.setItem("adminProfile", JSON.stringify(data.adminProfile));
-                }
-            } catch (e) {
-                console.error("[EduPortal] Sync from backend error:", e);
+        async request(path, options = {}) {
+            const method = (options.method || "GET").toUpperCase();
+            const isMutation = ["POST", "PUT", "PATCH", "DELETE"].includes(method);
+
+            if (isMutation && !this.csrfToken) {
+                await this.refreshAuthState();
             }
+
+            const headers = Object.assign(
+                { "Accept": "application/json" },
+                options.headers || {}
+            );
+
+            if (options.body !== undefined && !headers["Content-Type"]) {
+                headers["Content-Type"] = "application/json";
+            }
+            if (isMutation && this.csrfToken) {
+                headers["X-CSRF-Token"] = this.csrfToken;
+            }
+
+            const res = await fetch(`${this.baseUrl}${path}`, {
+                method,
+                credentials: "same-origin",
+                headers,
+                body: options.body !== undefined ? JSON.stringify(options.body) : undefined
+            });
+
+            let data = {};
+            try {
+                data = await res.json();
+            } catch (e) {
+                data = { success: false, message: "Invalid server response" };
+            }
+
+            if (data && data.csrfToken) {
+                this.csrfToken = data.csrfToken;
+            }
+
+            if (res.status === 401 && !options.skipAuthRedirect) {
+                window.location.href = "./login.html";
+            }
+
+            return { ok: res.ok, status: res.status, data };
         },
 
         // ---------------------------------------------------------
-        // STUDENTS CRUD
+        // AUTHENTICATION & REGISTRATION
+        // ---------------------------------------------------------
+
+        async login(role, identifier, password) {
+            const { ok, status, data } = await this.request("/api/auth/login", {
+                method: "POST",
+                body: { role, identifier, password },
+                skipAuthRedirect: true
+            });
+            if (ok && data.success) {
+                await this.refreshAuthState();
+            }
+            return { ok, status, ...data };
+        },
+
+        async logout() {
+            const { ok, data } = await this.request("/api/auth/logout", {
+                method: "POST",
+                skipAuthRedirect: true
+            });
+            this.authState = { authenticated: false, role: null, user: null };
+            return { ok, ...data };
+        },
+
+        async registerStudent(payload) {
+            const { ok, status, data } = await this.request("/api/auth/register", {
+                method: "POST",
+                body: payload,
+                skipAuthRedirect: true
+            });
+            return { ok, status, ...data };
+        },
+
+        async changeAdminPassword(currentPassword, newPassword) {
+            const { ok, data } = await this.request("/api/auth/change-password", {
+                method: "POST",
+                body: { currentPassword, newPassword }
+            });
+            return { ok, ...data };
+        },
+
+        // ---------------------------------------------------------
+        // ADMIN: STUDENTS CRUD
         // ---------------------------------------------------------
 
         async getStudents(query = "", branch = "") {
-            if (this.isOnline) {
-                try {
-                    let url = `${this.baseUrl}/api/students`;
-                    const params = new URLSearchParams();
-                    if (query) params.append("search", query);
-                    if (branch && branch !== "all") params.append("branch", branch);
-                    if (params.toString()) url += `?${params.toString()}`;
-
-                    const res = await fetch(url);
-                    if (res.ok) {
-                        const json = await res.json();
-                        return json.students || [];
-                    }
-                } catch (e) {
-                    console.warn("Backend getStudents failed, using local storage", e);
-                }
-            }
-
-            // Local fallback
-            let list = JSON.parse(localStorage.getItem("students")) || [];
-            if (query) {
-                const q = query.toLowerCase();
-                list = list.filter(s => s.name.toLowerCase().includes(q) || s.roll.toString().includes(q));
-            }
-            if (branch && branch !== "all") {
-                list = list.filter(s => s.branch.toLowerCase().trim() === branch.toLowerCase().trim());
-            }
-            return list;
+            const params = new URLSearchParams();
+            if (query) params.append("search", query);
+            if (branch && branch !== "all") params.append("branch", branch);
+            const qs = params.toString() ? `?${params.toString()}` : "";
+            const { ok, data } = await this.request(`/api/students${qs}`);
+            return ok ? (data.students || []) : [];
         },
 
         async getStudent(roll) {
-            if (this.isOnline) {
-                try {
-                    const res = await fetch(`${this.baseUrl}/api/students/${roll}`);
-                    if (res.ok) {
-                        const json = await res.json();
-                        return json.student;
-                    }
-                } catch (e) {
-                    console.warn("Backend getStudent failed, using local storage", e);
-                }
-            }
-            const list = JSON.parse(localStorage.getItem("students")) || [];
-            return list.find(s => s.roll === Number(roll)) || null;
+            const { ok, data } = await this.request(`/api/students/${encodeURIComponent(roll)}`);
+            return ok ? (data.student || null) : null;
         },
 
         async addStudent(student) {
-            let result = { success: false, message: "" };
-
-            if (this.isOnline) {
-                try {
-                    const res = await fetch(`${this.baseUrl}/api/students`, {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify(student)
-                    });
-                    const json = await res.json();
-                    if (!res.ok) {
-                        return { success: false, message: json.message || "Failed to add student" };
-                    }
-                    result = { success: true, student: json.student };
-                } catch (e) {
-                    console.warn("Backend addStudent failed, using local storage", e);
-                }
-            }
-
-            // Keep local storage in sync
-            let list = JSON.parse(localStorage.getItem("students")) || [];
-            const rollExists = list.some(s => s.roll === Number(student.roll));
-            if (rollExists && !this.isOnline) {
-                return { success: false, message: "Roll number already registered in database." };
-            }
-            if (!this.isOnline) {
-                list.push(student);
-                localStorage.setItem("students", JSON.stringify(list));
-                result = { success: true, student: student };
-            } else {
-                // If backend succeeded, ensure local storage has it
-                if (!rollExists) list.push(student);
-                localStorage.setItem("students", JSON.stringify(list));
-            }
-
-            return result;
+            const { ok, data } = await this.request("/api/students", {
+                method: "POST",
+                body: student
+            });
+            return { success: ok && data.success, message: data.message, student: data.student };
         },
 
         async updateStudent(roll, student) {
-            let result = { success: false, message: "" };
-
-            if (this.isOnline) {
-                try {
-                    const res = await fetch(`${this.baseUrl}/api/students/${roll}`, {
-                        method: "PUT",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify(student)
-                    });
-                    const json = await res.json();
-                    if (!res.ok) {
-                        return { success: false, message: json.message || "Failed to update student" };
-                    }
-                    result = { success: true, student: json.student };
-                } catch (e) {
-                    console.warn("Backend updateStudent failed, using local storage", e);
-                }
-            }
-
-            // Sync local storage
-            let list = JSON.parse(localStorage.getItem("students")) || [];
-            const idx = list.findIndex(s => s.roll === Number(roll));
-            if (idx !== -1) {
-                list[idx].name = student.name;
-                list[idx].branch = student.branch;
-                list[idx].phone = student.phone;
-                localStorage.setItem("students", JSON.stringify(list));
-                if (!this.isOnline) result = { success: true, student: list[idx] };
-            } else if (!this.isOnline) {
-                return { success: false, message: "Student not found in directory." };
-            }
-
-            return result;
+            const { ok, data } = await this.request(`/api/students/${encodeURIComponent(roll)}`, {
+                method: "PUT",
+                body: student
+            });
+            return { success: ok && data.success, message: data.message, student: data.student };
         },
 
         async deleteStudent(roll) {
-            let success = false;
-
-            if (this.isOnline) {
-                try {
-                    const res = await fetch(`${this.baseUrl}/api/students/${roll}`, {
-                        method: "DELETE"
-                    });
-                    if (res.ok) success = true;
-                } catch (e) {
-                    console.warn("Backend deleteStudent failed, using local storage", e);
-                }
-            }
-
-            // Update local storage
-            let list = JSON.parse(localStorage.getItem("students")) || [];
-            list = list.filter(s => s.roll !== Number(roll));
-            localStorage.setItem("students", JSON.stringify(list));
-
-            // Clean up attendance locally
-            const attendance = JSON.parse(localStorage.getItem("attendance")) || {};
-            Object.keys(attendance).forEach(date => {
-                const logs = attendance[date];
-                if (logs) {
-                    Object.keys(logs).forEach(key => {
-                        if (typeof logs[key] === "object" && logs[key] !== null) {
-                            if (logs[key][roll] !== undefined) delete logs[key][roll];
-                        } else if (key == roll) {
-                            delete logs[key];
-                        }
-                    });
-                }
+            const { ok, data } = await this.request(`/api/students/${encodeURIComponent(roll)}`, {
+                method: "DELETE"
             });
-            localStorage.setItem("attendance", JSON.stringify(attendance));
-
-            // Clean up results locally
-            let results = JSON.parse(localStorage.getItem("results")) || {};
-            if (Array.isArray(results)) {
-                results = results.filter(r => r.roll !== Number(roll));
-            } else if (typeof results === "object" && results !== null) {
-                Object.keys(results).forEach(subj => {
-                    if (results[subj] && results[subj][roll] !== undefined) {
-                        delete results[subj][roll];
-                    }
-                });
-            }
-            localStorage.setItem("results", JSON.stringify(results));
-
-            return { success: true };
+            return { success: ok && data.success, message: data.message };
         },
 
         // ---------------------------------------------------------
-        // ATTENDANCE & RESULTS
+        // ADMIN: ATTENDANCE & RESULTS
         // ---------------------------------------------------------
 
         async getAttendance() {
-            if (this.isOnline) {
-                try {
-                    const res = await fetch(`${this.baseUrl}/api/attendance`);
-                    if (res.ok) {
-                        const json = await res.json();
-                        localStorage.setItem("attendance", JSON.stringify(json.attendance || {}));
-                        return json.attendance || {};
-                    }
-                } catch (e) {
-                    console.warn("Backend getAttendance failed, using local storage", e);
-                }
-            }
-            return JSON.parse(localStorage.getItem("attendance")) || {};
+            const { ok, data } = await this.request("/api/attendance");
+            return ok ? (data.attendance || {}) : {};
         },
 
         async saveAttendance(date, subject, records) {
-            if (this.isOnline) {
-                try {
-                    await fetch(`${this.baseUrl}/api/attendance`, {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ date, subject, records })
-                    });
-                } catch (e) {
-                    console.warn("Backend saveAttendance failed, using local storage", e);
-                }
-            }
-
-            // Sync local storage
-            const attendance = JSON.parse(localStorage.getItem("attendance")) || {};
-            if (!attendance[date]) attendance[date] = {};
-            attendance[date][subject] = records;
-            localStorage.setItem("attendance", JSON.stringify(attendance));
-            return { success: true };
+            const { ok, data } = await this.request("/api/attendance", {
+                method: "POST",
+                body: { date, subject, records }
+            });
+            return { success: ok && data.success, message: data.message };
         },
 
         async getResults() {
-            if (this.isOnline) {
-                try {
-                    const res = await fetch(`${this.baseUrl}/api/results`);
-                    if (res.ok) {
-                        const json = await res.json();
-                        localStorage.setItem("results", JSON.stringify(json.results || {}));
-                        return json.results || {};
-                    }
-                } catch (e) {
-                    console.warn("Backend getResults failed, using local storage", e);
-                }
-            }
-            return JSON.parse(localStorage.getItem("results")) || {};
+            const { ok, data } = await this.request("/api/results");
+            return ok ? (data.results || {}) : {};
         },
 
         async saveResults(subject, records) {
-            if (this.isOnline) {
-                try {
-                    await fetch(`${this.baseUrl}/api/results`, {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ subject, records })
-                    });
-                } catch (e) {
-                    console.warn("Backend saveResults failed, using local storage", e);
-                }
-            }
-
-            // Sync local storage
-            let results = JSON.parse(localStorage.getItem("results")) || {};
-            if (Array.isArray(results)) results = {};
-            results[subject] = records;
-            localStorage.setItem("results", JSON.stringify(results));
-            return { success: true };
+            const { ok, data } = await this.request("/api/results", {
+                method: "POST",
+                body: { subject, records }
+            });
+            return { success: ok && data.success, message: data.message };
         },
 
         // ---------------------------------------------------------
-        // STATS & PROFILE
+        // ADMIN: STATS, PROFILE, RESET & ACCOUNTS
         // ---------------------------------------------------------
 
         async getStats() {
-            if (this.isOnline) {
-                try {
-                    const res = await fetch(`${this.baseUrl}/api/stats`);
-                    if (res.ok) {
-                        return await res.json();
-                    }
-                } catch (e) {
-                    console.warn("Backend getStats failed, computing locally", e);
-                }
-            }
-            return null; // Signals caller to compute locally
+            const { ok, data } = await this.request("/api/stats");
+            return ok ? data : null;
         },
 
         async getProfile() {
-            if (this.isOnline) {
-                try {
-                    const res = await fetch(`${this.baseUrl}/api/profile`);
-                    if (res.ok) {
-                        const json = await res.json();
-                        localStorage.setItem("adminProfile", JSON.stringify(json.profile || {}));
-                        return json.profile || {};
-                    }
-                } catch (e) {
-                    console.warn("Backend getProfile failed, using local storage", e);
-                }
-            }
-            return JSON.parse(localStorage.getItem("adminProfile")) || {};
+            const { ok, data } = await this.request("/api/profile");
+            return ok ? (data.profile || {}) : {};
         },
 
         async saveProfile(profile) {
-            if (this.isOnline) {
-                try {
-                    await fetch(`${this.baseUrl}/api/profile`, {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify(profile)
-                    });
-                } catch (e) {
-                    console.warn("Backend saveProfile failed, using local storage", e);
-                }
-            }
-            localStorage.setItem("adminProfile", JSON.stringify(profile));
-            return { success: true };
+            const { ok, data } = await this.request("/api/profile", {
+                method: "POST",
+                body: profile
+            });
+            return { success: ok && data.success, message: data.message, profile: data.profile };
         },
 
         async resetDatabase(type = "factory_reset") {
-            if (this.isOnline) {
-                try {
-                    await fetch(`${this.baseUrl}/api/reset`, {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ type })
-                    });
-                    await this.syncFromBackend();
-                    return { success: true };
-                } catch (e) {
-                    console.warn("Backend resetDatabase failed, using local storage", e);
-                }
-            }
-            return { success: true };
+            const { ok, data } = await this.request("/api/reset", {
+                method: "POST",
+                body: { type }
+            });
+            return { success: ok && data.success, message: data.message };
+        },
+
+        async getAdminAccounts() {
+            const { ok, data } = await this.request("/api/admin/accounts");
+            return ok ? data : { success: false, pending: [], accounts: [] };
+        },
+
+        async approvePendingAccount(roll, mode = "keep_existing") {
+            const { ok, data } = await this.request(`/api/admin/accounts/pending/${encodeURIComponent(roll)}/approve`, {
+                method: "POST",
+                body: { mode }
+            });
+            return { success: ok && data.success, message: data.message };
+        },
+
+        async rejectPendingAccount(roll) {
+            const { ok, data } = await this.request(`/api/admin/accounts/pending/${encodeURIComponent(roll)}/reject`, {
+                method: "POST",
+                body: {}
+            });
+            return { success: ok && data.success, message: data.message };
+        },
+
+        async resetStudentPassword(roll, newPassword) {
+            const { ok, data } = await this.request(`/api/admin/accounts/${encodeURIComponent(roll)}/reset-password`, {
+                method: "POST",
+                body: { newPassword }
+            });
+            return { success: ok && data.success, message: data.message };
+        },
+
+        async deleteStudentAccount(roll) {
+            const { ok, data } = await this.request(`/api/admin/accounts/${encodeURIComponent(roll)}`, {
+                method: "DELETE"
+            });
+            return { success: ok && data.success, message: data.message };
+        },
+
+        // ---------------------------------------------------------
+        // STUDENT SELF-SERVICE
+        // ---------------------------------------------------------
+
+        async getMyStudentData() {
+            const { ok, data } = await this.request("/api/student/me");
+            return { ok, ...data };
+        },
+
+        async changeStudentPassword(currentPassword, newPassword) {
+            const { ok, data } = await this.request("/api/student/password", {
+                method: "POST",
+                body: { currentPassword, newPassword }
+            });
+            return { ok, ...data };
         }
     };
 
-    // Expose globally
     window.EduApi = EduApi;
-
-    // Auto initialize on DOMContentLoaded
-    if (document.readyState === "loading") {
-        document.addEventListener("DOMContentLoaded", () => EduApi.init());
-    } else {
-        EduApi.init();
-    }
 })();

@@ -1,119 +1,123 @@
-# 🎓 EduPortal - Student Management System
+# EduPortal - Student Management System
 
-A full-featured **Student Management System** with a modern web portal and an interactive Python CLI, powered by a persistent **JSON database** (`data/database.json`) and a Python Flask REST API backend.
-
----
-
-## ✨ Features
-
-- 🌐 **Modern Web Portal**:
-  - **Dashboard**: Live statistics for total students, branches, grades, and attendance percentage.
-  - **Students Directory**: Real-time search, course/branch filtering, student registration, editing, and deletion with confirmation.
-  - **Attendance Tracker**: Daily subject-wise attendance tracking with bulk "Mark All" options and automated metrics.
-  - **Gradebook & Results**: Marks entry (0-100), automated grade badge assignment (`O`, `A+`, `A`, `B+`, `B`, `C`, `F`), and class average statistics.
-  - **Admin Profile & Settings**: Custom profile information, password management, and database reset controls.
-  - **Dynamic Backend Indicator**: Shows live `🟢 Backend: JSON DB` status when connected to the Python server, with seamless local offline fallback.
-
-- 🐍 **Interactive Python CLI (`student_management_system.py`)**:
-  - Connects to the same `data/database.json` shared with the web app.
-  - Menu-driven terminal interface: Add, View in aligned tabular format, Search by roll or name, Update, and Delete.
-  - Duplicate roll number prevention & phone number validation.
-  - One-click launcher for the Web Portal.
-
-- 🗄️ **Persistent JSON Database (`data/database.json`)**:
-  - All student records, attendance, exam results, and admin profiles are stored in a human-readable, portable JSON format.
-  - Thread-safe and atomic file updates.
+A full-featured **Student Management System** with role-based authentication (Admin and Student portals), a Flask REST API backend, a persistent JSON database (`data/database.json`), and an interactive Python CLI (`student_management_system.py`).
 
 ---
 
-## 🚀 Quick Start Guide
+## Features
+
+- **Role-Based Authentication & Security**:
+  - **Server-Side Sessions**: Flask sessions using `HttpOnly`, `SameSite=Lax` cookies with a persistent secret key in `data/secret.key`.
+  - **Password Hashing**: Passwords are hashed using `werkzeug.security` (`generate_password_hash` / `check_password_hash`) and stored in `data/accounts.json`.
+  - **CSRF Protection**: State-changing API requests (`POST`, `PUT`, `DELETE`) require a valid session `X-CSRF-Token` header.
+  - **Brute-Force Lockout**: 5 consecutive failed login attempts lock login for that account for 5 minutes.
+  - **Protected Files & Pages**: `data/`, `.py` source files, and internal files cannot be downloaded over HTTP; admin pages redirect non-admin users server-side.
+- **Admin Portal**:
+  - **Dashboard**: Live metrics for total students, branches, grades, and attendance percentage.
+  - **Students Directory**: Search, branch filtering, adding, editing, and deleting students (deleting a student also removes their login account).
+  - **Attendance Tracker**: Daily subject-wise attendance with bulk "Mark All" controls.
+  - **Gradebook & Results**: Subject marks entry (`0-100`) with automatic letter grades (`O`, `A+`, `A`, `B+`, `B`, `C`, `F`).
+  - **Accounts & Approvals (`accounts.html`)**: Review pending student registrations (showing stored vs. submitted details side-by-side when a roll number already exists), approve/reject registrations, reset student passwords, and remove accounts.
+  - **Profile Settings (`profile.html`)**: Manage administrator profile info, change the admin password on the server, and reset data.
+- **Student Self-Service Portal (`student.html` & `register.html`)**:
+  - **Self-Registration**: Students register with roll number, name, branch, 10-digit phone number, and password; accounts remain `"pending"` until approved by an admin.
+  - **Student Dashboard**: Students log in with their roll number and password to view only their own profile, attendance percentage/logs, and marks/grades, and can change their password.
+- **Interactive Python CLI (`student_management_system.py`)**:
+  - Shares `data/database.json` and `data/accounts.json` with the web portal.
+  - Deleting a student via CLI also removes their login/pending account.
+
+---
+
+## Quick Start
 
 ### 1. Requirements
 - Python 3.8+ (Python 3.14+ supported)
-- Dependencies: `Flask`
+- Dependencies: `Flask` (and `pytest` for running tests)
 
-To install dependencies:
 ```bash
-pip install flask
+pip install flask pytest
 ```
 
----
+### 2. First-Run Admin Setup & Starting the Server
 
-### 2. Run the Web Application & Backend Server
+On first run, `app.py` creates `data/secret.key` and `data/accounts.json`. You can provide initial admin credentials via environment variables:
 
-Start the Flask backend and static web server:
 ```bash
+# PowerShell example
+$env:ADMIN_ID = "admin"
+$env:ADMIN_PASSWORD = "YourStrongPassword"
 python app.py
 ```
-Then open your browser and navigate to:
+
+If `ADMIN_PASSWORD` is not set on first run, a random password is generated and printed once to the console.
+
+Open the portal in your browser at:
 ```
 http://127.0.0.1:5000
 ```
 
-#### Default Login Credentials:
-- **Email**: `admin@gmail.com` (or any valid email format)
-- **Password**: `admin123` (or any password >= 6 characters)
+### 3. Resetting the Admin Password
 
----
+If you forget the admin password or want to rotate it from the command line:
 
-### 3. Run the Interactive Python CLI
+```bash
+python app.py --reset-admin
+```
+Or interactively via `python student_management_system.py --reset-admin` (or option `7` in the CLI menu).
 
-You can manage students directly from your command line:
+### 4. Running the Python CLI
+
 ```bash
 python student_management_system.py
 ```
 
-Any changes made in the CLI are instantly reflected in the web portal, and vice versa!
-
 ---
 
-## 📁 Project Structure
+## Project Structure
 
 ```
 Student-Management-System/
-├── app.py                      # Flask REST API backend & static file server
-├── student_management_system.py# Enhanced Python CLI database manager
+├── app.py                        # Flask backend, auth, RBAC, CSRF & static allowlist
+├── student_management_system.py  # Python CLI database & account manager
 ├── data/
-│   └── database.json           # JSON database storing students, attendance, & results
+│   ├── database.json             # Students, attendance, results & admin profile
+│   ├── accounts.json             # Hashed credentials, pending registrations & lockouts (gitignored)
+│   └── secret.key                # Flask session signing key (gitignored)
 ├── js/
-│   ├── api.js                  # Frontend API connector & sync engine
-│   ├── script.js               # Authentication guard & global controllers
-│   ├── students.js             # Student CRUD operations controller
-│   ├── dashboard.js            # Dashboard metrics & animation controller
-│   ├── attendance.js           # Daily attendance recording controller
-│   ├── results.js              # Gradebook & marks controller
-│   ├── profile.js              # Profile management & system resets
-│   └── validation.js           # Form inputs validator
+│   ├── api.js                    # Fetch API client with session cookies & CSRF token
+│   ├── script.js                 # Session routing guard, login tabs & registration
+│   ├── validation.js             # Form input validation helpers
+│   ├── dashboard.js              # Admin dashboard metrics & recent students
+│   ├── students.js               # Student CRUD controller
+│   ├── attendance.js             # Daily attendance sheet controller
+│   ├── results.js                # Gradebook & marks controller
+│   ├── accounts.js               # Pending approvals & student account management
+│   ├── profile.js                # Admin profile, password change & reset controls
+│   └── student-portal.js         # Student self-service view & password change
 ├── css/
-│   ├── style.css               # Global theme & typography styles
-│   └── dashboard.css           # Dashboard layout & component styles
-├── index.html                  # Landing page
-├── login.html                  # Authentication login portal
-├── dashboard.html              # Main administrative dashboard
-├── students.html               # Student records directory
-├── add-student.html            # New student registration form
-├── edit-student.html           # Student details update form
-├── attendance.html             # Daily attendance sheet
-├── results.html                # Examination gradebook
-├── profile.html                # Admin profile & settings
-└── README.md                   # Documentation
+│   ├── style.css                 # Global theme & component styles
+│   └── dashboard.css             # Dashboard layout & table styles
+├── tests/
+│   └── test_security.py          # Security, RBAC, CSRF, lockout & account tests
+├── index.html                    # Landing page
+├── login.html                    # Admin / Student login portal
+├── register.html                 # Student self-registration page
+├── student.html                  # Student portal page
+├── dashboard.html                # Admin dashboard
+├── students.html                 # Admin students directory
+├── add-student.html              # Admin add student page
+├── edit-student.html             # Admin edit student page
+├── attendance.html               # Admin attendance sheet
+├── results.html                  # Admin gradebook
+├── accounts.html                 # Admin accounts & pending approvals
+├── profile.html                  # Admin profile & password settings
+└── README.md
 ```
 
 ---
 
-## 📡 REST API Reference
+## Running Tests
 
-| Endpoint | Method | Description |
-|---|---|---|
-| `/api/health` | `GET` | Health check & server status |
-| `/api/database` | `GET` | Retrieve complete JSON database |
-| `/api/students` | `GET` | List students (`?search=` and `?branch=`) |
-| `/api/students/<roll>` | `GET` | Retrieve single student by roll number |
-| `/api/students` | `POST` | Register a new student |
-| `/api/students/<roll>` | `PUT` | Update student information |
-| `/api/students/<roll>` | `DELETE`| Remove student & cascade related records |
-| `/api/attendance` | `GET` / `POST` | Retrieve / Save attendance records |
-| `/api/results` | `GET` / `POST` | Retrieve / Save subject examination marks |
-| `/api/stats` | `GET` | Aggregated dashboard statistical metrics |
-| `/api/profile` | `GET` / `POST` | Retrieve / Update administrator profile |
-| `/api/reset` | `POST` | Database reset (`clear_students` / `factory_reset`) |
+```bash
+python -m pytest -v tests/test_security.py
+```

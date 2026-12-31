@@ -2,26 +2,19 @@
  * ==========================================================================
  * STUDENT MANAGEMENT SYSTEM - RESULTS CONTROLLER (results.js)
  * ==========================================================================
- * Handles exam result recording per subject, auto-grade calculation,
- * live summary stats, saving to backend API & data/database.json, and toast alerts.
  */
 
-// ---------- Scope Variables ----------
 let studentsList = [];
 let resultsDB = {};
 
 document.addEventListener('DOMContentLoaded', async () => {
-    // 1. DATABASE LOAD VIA EDU API
-    if (window.EduApi) {
-        await window.EduApi.init();
-        studentsList = await window.EduApi.getStudents();
-        resultsDB = await window.EduApi.getResults();
-    } else {
-        studentsList = JSON.parse(localStorage.getItem('students')) || [];
-        resultsDB = JSON.parse(localStorage.getItem('results')) || {};
-    }
+    if (!window.EduApi) return;
+    const auth = await window.EduApi.init();
+    if (!auth.authenticated || auth.role !== 'admin') return;
 
-    // 2. BIND EVENT LISTENERS
+    studentsList = await window.EduApi.getStudents();
+    resultsDB = await window.EduApi.getResults();
+
     const subjectSelect = document.getElementById('result-subject-select');
     const saveBtn = document.getElementById('save-results-btn');
 
@@ -33,15 +26,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         saveBtn.addEventListener('click', saveResults);
     }
 
-    // 3. INITIAL STAT UPDATE
     updateSummaryStats();
 });
 
-/**
- * Calculates a letter grade from marks.
- * @param {number} marks - The marks scored (0-100).
- * @returns {string} Letter grade with colour badge HTML.
- */
 function getGrade(marks) {
     if (marks === null || marks === undefined || marks === '') return '—';
     const m = parseInt(marks, 10);
@@ -56,9 +43,6 @@ function getGrade(marks) {
     return '<span class="grade-badge grade-f">F</span>';
 }
 
-/**
- * Renders the results table for the selected subject.
- */
 function renderResultsTable() {
     const tableBody = document.getElementById('results-table-body');
     const subjectSelect = document.getElementById('result-subject-select');
@@ -91,31 +75,30 @@ function renderResultsTable() {
         return;
     }
 
-    // Load saved marks for this subject
     const savedMarks = resultsDB[selectedSubject] || {};
-
     tableBody.innerHTML = '';
 
     studentsList.forEach(student => {
-        const savedMark = savedMarks[student.roll];
+        const rollSafe = parseInt(student.roll, 10);
+        const savedMark = savedMarks[rollSafe];
         const markValue = (savedMark !== undefined && savedMark !== null) ? savedMark : '';
 
         const row = document.createElement('tr');
         row.innerHTML = `
-            <td><strong>${student.roll}</strong></td>
-            <td>${student.name}</td>
-            <td><span class="badge-branch">${student.branch}</span></td>
+            <td><strong>${window.escapeHtml(rollSafe)}</strong></td>
+            <td>${window.escapeHtml(student.name)}</td>
+            <td><span class="badge-branch">${window.escapeHtml(student.branch)}</span></td>
             <td style="text-align:center;">
                 <input type="number" class="marks-input form-control"
-                    id="marks-${student.roll}"
-                    data-roll="${student.roll}"
+                    id="marks-${rollSafe}"
+                    data-roll="${rollSafe}"
                     min="0" max="100"
                     placeholder="0-100"
-                    value="${markValue}"
+                    value="${window.escapeHtml(markValue)}"
                     style="max-width: 120px; text-align: center; margin: 0 auto; display: block;"
                 />
             </td>
-            <td style="text-align:center;" class="grade-cell" id="grade-${student.roll}">
+            <td style="text-align:center;" class="grade-cell" id="grade-${rollSafe}">
                 ${getGrade(markValue)}
             </td>
         `;
@@ -123,7 +106,6 @@ function renderResultsTable() {
         tableBody.appendChild(row);
     });
 
-    // Bind live grade + stats calculation on input change
     const allInputs = tableBody.querySelectorAll('.marks-input');
     allInputs.forEach(input => {
         input.addEventListener('input', () => {
@@ -144,9 +126,6 @@ function renderResultsTable() {
     updateSummaryStats();
 }
 
-/**
- * Saves the current marks grid into backend database & localStorage.
- */
 async function saveResults() {
     const subjectSelect = document.getElementById('result-subject-select');
     const selectedSubject = subjectSelect ? subjectSelect.value : '';
@@ -181,21 +160,16 @@ async function saveResults() {
         return;
     }
 
-    // Save to local cache
-    resultsDB[selectedSubject] = marksRecord;
-    localStorage.setItem('results', JSON.stringify(resultsDB));
-
-    // Save to Python backend & data/database.json
-    if (window.EduApi) {
-        await window.EduApi.saveResults(selectedSubject, marksRecord);
+    const res = await window.EduApi.saveResults(selectedSubject, marksRecord);
+    if (!res.success) {
+        showToast(res.message || 'Failed to save results.', true);
+        return;
     }
 
+    resultsDB[selectedSubject] = marksRecord;
     showToast(`Results saved for "${selectedSubject}" successfully.`);
 }
 
-/**
- * Updates the summary stat cards based on current marks inputs.
- */
 function updateSummaryStats() {
     const totalEl = document.getElementById('res-stat-total');
     const avgEl = document.getElementById('res-stat-average');
@@ -233,19 +207,14 @@ function updateSummaryStats() {
     if (lowEl) lowEl.textContent = lowest;
 }
 
-/**
- * Shows temporary toast notification banner.
- */
 function showToast(msg, isError = false) {
     const toast = document.getElementById('toast-notification');
     const toastText = document.getElementById('toast-text');
     if (!toast || !toastText) return;
 
     toastText.textContent = msg;
-
     toast.classList.remove('alert-success', 'alert-danger');
     toast.classList.add(isError ? 'alert-danger' : 'alert-success');
-
     toast.style.display = 'flex';
 
     setTimeout(() => {

@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Student Portal - EduPortal</title>
+    <link rel="stylesheet" href="./css/style.css">
+    <link rel="stylesheet" href="./css/dashboard.css">
+    <style>
+        .student-info-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 1rem;
+        }
+        .info-item-box {
+            background-color: var(--bg-color);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-sm);
+            padding: 1rem;
+        }
+        .info-item-label {
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: var(--text-muted);
+            margin-bottom: 4px;
+            font-weight: 600;
+        }
+        .info-item-value {
+            font-size: 1rem;
+            font-weight: 600;
+            color: var(--text-main);
+        }
+        .status-pill {
+            display: inline-block;
+            padding: 3px 10px;
+            border-radius: 20px;
+            font-size: 0.75rem;
+            font-weight: 700;
+            text-transform: capitalize;
+        }
+        .status-present { background-color: var(--success-light); color: hsl(142, 71%, 28%); }
+        .status-absent  { background-color: var(--danger-light); color: hsl(350, 89%, 35%); }
+        .status-late    { background-color: hsl(38, 92%, 90%); color: hsl(38, 92%, 35%); }
+    </style>
+</head>
+<body>
+
+    <div class="app-container">
+
+        <!-- SIDEBAR -->
+        <aside class="sidebar" id="app-sidebar">
+            <div class="sidebar-brand">
+                <svg class="svg-icon" viewBox="0 0 24 24" style="color: var(--primary);">
+                    <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>
+                </svg>
+                <span>EduPortal</span>
+            </div>
+
+            <ul class="sidebar-menu">
+                <li class="sidebar-item active">
+                    <a href="#section-overview">
+                        <svg class="svg-icon" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg>
+                        <span>My Portal</span>
+                    </a>
+                </li>
+                <li class="sidebar-item">
+                    <a href="#section-attendance">
+                        <svg class="svg-icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                        <span>My Attendance</span>
+                    </a>
+                </li>
+                <li class="sidebar-item">
+                    <a href="#section-results">
+                        <svg class="svg-icon" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                        <span>My Results</span>
+                    </a>
+                </li>
+                <li class="sidebar-item">
+                    <a href="#section-password">
+                        <svg class="svg-icon" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                        <span>Change Password</span>
+                    </a>
+                </li>
+            </ul>
+
+            <div class="sidebar-footer">
+                <button type="button" class="btn btn-logout" id="logout-btn">
+                    <svg class="svg-icon" viewBox="0 0 24 24" style="width:16px; height:16px;"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+                    <span>Logout</span>
+                </button>
+            </div>
+        </aside>
+
+        <!-- MAIN CONTENT -->
+        <main class="main-content">
+
+            <header class="main-header">
+                <div class="header-title-area">
+                    <button class="menu-toggle" id="menu-toggle-btn" aria-label="Toggle Navigation">
+                        <svg class="svg-icon" viewBox="0 0 24 24" style="width:24px; height:24px;"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+                    </button>
+                    <h2>Student Portal</h2>
+                </div>
+
+                <div class="user-profile-badge">
+                    <div class="user-info">
+                        <div class="user-name" id="display-user-email">Student</div>
+                        <div class="user-role">Student</div>
+                    </div>
+                    <div class="avatar-circle" id="user-avatar">S</div>
+                </div>
+            </header>
+
+            <div class="dashboard-body" id="section-overview">
+
+                <div id="toast-notification" class="alert alert-success" style="display: none;">
+                    <span id="toast-text">Success!</span>
+                </div>
+
+                <!-- Summary Metrics -->
+                <section class="stats-grid">
+                    <div class="metric-card">
+                        <div class="metric-info">
+                            <h3>Roll Number</h3>
+                            <div class="metric-value" id="stu-stat-roll">—</div>
+                        </div>
+                        <div class="metric-icon-box bg-indigo">
+                            <svg class="svg-icon" viewBox="0 0 24 24" style="width:24px; height:24px;"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
+                        </div>
+                    </div>
+
+                    <div class="metric-card">
+                        <div class="metric-info">
+                            <h3>Attendance</h3>
+                            <div class="metric-value" id="stu-stat-attendance">0%</div>
+                        </div>
+                        <div class="metric-icon-box bg-emerald">
+                            <svg class="svg-icon" viewBox="0 0 24 24" style="width:24px; height:24px;"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                        </div>
+                    </div>
+
+                    <div class="metric-card">
+                        <div class="metric-info">
+                            <h3>Subjects Graded</h3>
+                            <div class="metric-value" id="stu-stat-subjects">0</div>
+                        </div>
+                        <div class="metric-icon-box bg-amber">
+                            <svg class="svg-icon" viewBox="0 0 24 24" style="width:24px; height:24px;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/></svg>
+                        </div>
+                    </div>
+
+                    <div class="metric-card">
+                        <div class="metric-info">
+                            <h3>Average Marks</h3>
+                            <div class="metric-value" id="stu-stat-average">—</div>
+                        </div>
+                        <div class="metric-icon-box bg-rose">
+                            <svg class="svg-icon" viewBox="0 0 24 24" style="width:24px; height:24px;"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Student Profile Details (Read-Only) -->
+                <section class="card">
+                    <div class="panel-header">
+                        <h3>My Student Details</h3>
+                    </div>
+                    <div class="student-info-grid">
+                        <div class="info-item-box">
+                            <div class="info-item-label">Full Name</div>
+                            <div class="info-item-value" id="stu-detail-name">—</div>
+                        </div>
+                        <div class="info-item-box">
+                            <div class="info-item-label">Roll Number</div>
+                            <div class="info-item-value" id="stu-detail-roll">—</div>
+                        </div>
+                        <div class="info-item-box">
+                            <div class="info-item-label">Branch / Course</div>
+                            <div class="info-item-value" id="stu-detail-branch">—</div>
+                        </div>
+                        <div class="info-item-box">
+                            <div class="info-item-label">Phone Contact</div>
+                            <div class="info-item-value" id="stu-detail-phone">—</div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Results & Marks -->
+                <section class="card" id="section-results">
+                    <div class="panel-header">
+                        <h3>My Marks &amp; Grades</h3>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="custom-table">
+                            <thead>
+                                <tr>
+                                    <th>Subject</th>
+                                    <th style="text-align:center;">Marks (out of 100)</th>
+                                    <th style="text-align:center;">Grade</th>
+                                </tr>
+                            </thead>
+                            <tbody id="stu-results-body">
+                                <tr>
+                                    <td colspan="3" class="text-center" style="color: var(--text-muted); padding: 2rem;">Loading results...</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+
+                <!-- Attendance Summary & Log -->
+                <section class="card" id="section-attendance">
+                    <div class="panel-header">
+                        <h3>My Attendance Breakdown</h3>
+                        <span id="stu-att-counts" style="font-size: 0.85rem; color: var(--text-muted);"></span>
+                    </div>
+                    <div class="table-responsive" style="margin-bottom: 1.5rem;">
+                        <table class="custom-table">
+                            <thead>
+                                <tr>
+                                    <th>Subject</th>
+                                    <th style="text-align:center;">Present</th>
+                                    <th style="text-align:center;">Absent</th>
+                                    <th style="text-align:center;">Late</th>
+                                    <th style="text-align:center;">Percentage</th>
+                                </tr>
+                            </thead>
+                            <tbody id="stu-subject-att-body">
+                                <tr>
+                                    <td colspan="5" class="text-center" style="color: var(--text-muted); padding: 2rem;">Loading attendance...</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <h4 style="margin-bottom: 0.75rem; font-size: 0.95rem; color: var(--text-muted);">Daily Attendance Log</h4>
+                    <div class="table-responsive">
+                        <table class="custom-table">
+                            <thead>
+                                <tr>
+                                    <th>Date</th>
+                                    <th>Subject</th>
+                                    <th style="text-align:center;">Status</th>
+                                </tr>
+                            </thead>
+                            <tbody id="stu-att-log-body">
+                                <tr>
+                                    <td colspan="3" class="text-center" style="color: var(--text-muted); padding: 2rem;">No attendance logs yet.</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+
+                <!-- Change Password -->
+                <section class="card" id="section-password">
+                    <div class="panel-header">
+                        <h3>Change Password</h3>
+                    </div>
+                    <form id="student-password-form" novalidate style="max-width: 520px;">
+                        <div class="form-group">
+                            <label class="form-label" for="stu-current-password">Current Password</label>
+                            <input type="password" id="stu-current-password" class="form-control" placeholder="Enter current password" required>
+                            <div class="invalid-feedback">Current password is required.</div>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label" for="stu-new-password">New Password</label>
+                            <input type="password" id="stu-new-password" class="form-control" placeholder="Min. 6 characters" required>
+                            <div class="invalid-feedback">New password must be at least 6 characters.</div>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label" for="stu-confirm-password">Confirm New Password</label>
+                            <input type="password" id="stu-confirm-password" class="form-control" placeholder="Re-enter new password" required>
+                            <div class="invalid-feedback">Passwords do not match.</div>
+                        </div>
+                        <button type="submit" class="btn btn-primary">Update Password</button>
+                    </form>
+                </section>
+
+            </div>
+        </main>
+    </div>
+
+    <script src="./js/validation.js"></script>
+    <script src="./js/api.js"></script>
+    <script src="./js/script.js"></script>
+    <script src="./js/student-portal.js"></script>
+</body>
+</html>

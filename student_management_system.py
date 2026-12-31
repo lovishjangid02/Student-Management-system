@@ -1,30 +1,37 @@
 """
 EduPortal - Student Management System (Python CLI & Database Manager)
-Connects directly with data/database.json for persistent records and interoperability with the Web Portal.
+Connects directly with data/database.json and data/accounts.json for persistent
+records and interoperability with the Web Portal.
 """
 
+import argparse
+import getpass
+import json
 import os
 import sys
-import json
 import webbrowser
+from datetime import datetime, timezone
+
+from werkzeug.security import generate_password_hash
 
 # Locate the database file path relative to this script
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-# Check whether we're inside Student-Management-System or root
 if os.path.basename(SCRIPT_DIR) == "Student-Management-System":
-    DB_FILE = os.path.join(SCRIPT_DIR, "data", "database.json")
-    APP_PY = os.path.join(SCRIPT_DIR, "app.py")
+    PROJECT_DIR = SCRIPT_DIR
 else:
-    # If run from root c:\EDU_PORTAL
-    DB_FILE = os.path.join(SCRIPT_DIR, "Student-Management-System", "data", "database.json")
-    APP_PY = os.path.join(SCRIPT_DIR, "Student-Management-System", "app.py")
+    PROJECT_DIR = os.path.join(SCRIPT_DIR, "Student-Management-System")
+
+DATA_DIR = os.path.join(PROJECT_DIR, "data")
+DB_FILE = os.path.join(DATA_DIR, "database.json")
+ACCOUNTS_FILE = os.path.join(DATA_DIR, "accounts.json")
+APP_PY = os.path.join(PROJECT_DIR, "app.py")
 
 DEFAULT_DB = {
     "students": [
         {"roll": 101, "name": "Aarav Sharma", "branch": "Computer Science", "phone": 9876543210},
         {"roll": 102, "name": "Diya Patel", "branch": "Information Technology", "phone": 9812345678},
         {"roll": 103, "name": "Rohan Das", "branch": "Electronics", "phone": 9001122334},
-        {"roll": 104, "name": "Ananya Iyer", "branch": "Mechanical Engineering", "phone": 9112233445}
+        {"roll": 104, "name": "Ananya Iyer", "branch": "Mechanical Engineering", "phone": 9112233445},
     ],
     "attendance": {},
     "results": {},
@@ -32,20 +39,27 @@ DEFAULT_DB = {
         "name": "Administrator",
         "role": "Academic Administrator",
         "department": "Computer Science & Engineering",
-        "email": "admin@gmail.com"
-    }
+        "email": "",
+    },
 }
 
 
-def load_database():
+def _atomic_write_json(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    temp_file = path + ".tmp"
+    with open(temp_file, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+    os.replace(temp_file, path)
+
+
+def load_database(db_file=DB_FILE):
     """Loads student records and database from the JSON file."""
-    if not os.path.exists(DB_FILE):
-        os.makedirs(os.path.dirname(DB_FILE), exist_ok=True)
-        save_database(DEFAULT_DB)
+    if not os.path.exists(db_file):
+        save_database(DEFAULT_DB, db_file=db_file)
         return json.loads(json.dumps(DEFAULT_DB))
 
     try:
-        with open(DB_FILE, "r", encoding="utf-8") as f:
+        with open(db_file, "r", encoding="utf-8") as f:
             data = json.load(f)
             if "students" not in data:
                 data["students"] = []
@@ -55,16 +69,112 @@ def load_database():
         return json.loads(json.dumps(DEFAULT_DB))
 
 
-def save_database(data):
+def save_database(data, db_file=DB_FILE):
     """Saves the database to the JSON file safely."""
     try:
-        os.makedirs(os.path.dirname(DB_FILE), exist_ok=True)
-        temp_file = DB_FILE + ".tmp"
-        with open(temp_file, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2, ensure_ascii=False)
-        os.replace(temp_file, DB_FILE)
+        _atomic_write_json(db_file, data)
     except Exception as e:
-        print(f"Error saving to {DB_FILE}: {e}")
+        print(f"Error saving to {db_file}: {e}")
+
+
+def remove_student_account(roll, accounts_file=ACCOUNTS_FILE):
+    """Removes a student's active/pending account and lockout entry from accounts.json."""
+    if not os.path.exists(accounts_file):
+        return False
+    try:
+        with open(accounts_file, "r", encoding="utf-8") as f:
+            accounts = json.load(f)
+    except Exception as e:
+        print(f"Notice: Could not read {accounts_file}: {e}")
+        return False
+
+    roll_str = str(roll)
+    changed = False
+    if isinstance(accounts.get("students"), dict) and roll_str in accounts["students"]:
+        del accounts["students"][roll_str]
+        changed = True
+    if isinstance(accounts.get("pending"), dict) and roll_str in accounts["pending"]:
+        del accounts["pending"][roll_str]
+        changed = True
+    if isinstance(accounts.get("login_attempts"), dict) and f"student:{roll}" in accounts["login_attempts"]:
+        del accounts["login_attempts"][f"student:{roll}"]
+        changed = True
+
+    if changed:
+        _atomic_write_json(accounts_file, accounts)
+    return changed
+
+
+def delete_student_by_roll(roll, db_file=DB_FILE, accounts_file=ACCOUNTS_FILE):
+    """Deletes a student from database.json (with attendance/results cascade) and accounts.json."""
+    db = load_database(db_file=db_file)
+    students = db.get("students", [])
+    target = next((s for s in students if s.get("roll") == roll), None)
+    if not target:
+        return None, False
+
+    db["students"] = [s for s in students if s.get("roll") != roll]
+
+    results = db.get("results", {})
+    if isinstance(results, dict):
+        for subject, marks_dict in results.items():
+            if isinstance(marks_dict, dict) and str(roll) in marks_dict:
+                del marks_dict[str(roll)]
+    elif isinstance(results, list):
+        db["results"] = [r for r in results if r.get("roll") != roll]
+
+    attendance = db.get("attendance", {})
+    if isinstance(attendance, dict):
+        for date_str, daily in attendance.items():
+            if isinstance(daily, dict):
+                for subj, logs in list(daily.items()):
+                    if isinstance(logs, dict) and str(roll) in logs:
+                        del logs[str(roll)]
+                    elif subj == str(roll):
+                        del daily[subj]
+
+    save_database(db, db_file=db_file)
+    account_removed = remove_student_account(roll, accounts_file=accounts_file)
+    return target, account_removed
+
+
+def reset_admin_password_cli(accounts_file=ACCOUNTS_FILE, new_password=None, new_admin_id=None):
+    """Resets the administrator password in accounts.json."""
+    if new_password is None:
+        pw1 = getpass.getpass("Enter new admin password (min 6 chars): ")
+        pw2 = getpass.getpass("Confirm new admin password: ")
+        if pw1 != pw2:
+            print("Passwords do not match.")
+            return False
+        new_password = pw1
+
+    if len(new_password) < 6:
+        print("Password must be at least 6 characters long.")
+        return False
+
+    if os.path.exists(accounts_file):
+        with open(accounts_file, "r", encoding="utf-8") as f:
+            accounts = json.load(f)
+    else:
+        accounts = {"admin": {}, "students": {}, "pending": {}, "login_attempts": {}}
+
+    admin_obj = accounts.setdefault("admin", {})
+    if new_admin_id:
+        admin_obj["id"] = new_admin_id.strip()
+    elif not admin_obj.get("id"):
+        admin_obj["id"] = os.environ.get("ADMIN_ID", "admin").strip() or "admin"
+
+    admin_obj["password_hash"] = generate_password_hash(new_password)
+    admin_obj["updated_at"] = datetime.now(timezone.utc).isoformat()
+
+    attempts = accounts.setdefault("login_attempts", {})
+    for key in list(attempts.keys()):
+        if key.startswith("admin:"):
+            del attempts[key]
+
+    _atomic_write_json(accounts_file, accounts)
+    print(f"SUCCESS: Password updated for admin '{admin_obj['id']}'.")
+    return True
 
 
 def intro():
@@ -77,7 +187,8 @@ def intro():
     print("4. Update Student")
     print("5. Delete Student")
     print("6. Launch Web Portal (Browser & Backend)")
-    print("7. Exit")
+    print("7. Reset Admin Password")
+    print("8. Exit")
     print("=" * 50)
 
 
@@ -86,7 +197,6 @@ def add_student():
     db = load_database()
     students = db.get("students", [])
 
-    # Roll number input with validation and duplicate prevention
     while True:
         roll_input = input("Enter Roll No (or 'c' to cancel): ").strip()
         if roll_input.lower() == "c":
@@ -104,7 +214,6 @@ def add_student():
 
         break
 
-    # Name input
     while True:
         name = input("Enter Student Name: ").strip()
         if not name:
@@ -112,7 +221,6 @@ def add_student():
             continue
         break
 
-    # Branch input
     while True:
         branch = input("Enter Branch/Course: ").strip()
         if not branch:
@@ -120,11 +228,10 @@ def add_student():
             continue
         break
 
-    # Phone input
     while True:
         phone_input = input("Enter Phone Number (10 digits): ").strip()
-        if not phone_input.isdigit() or len(phone_input) < 7:
-            print("Invalid phone number! Please enter numbers only (min 7 digits).")
+        if not phone_input.isdigit() or len(phone_input) != 10:
+            print("Invalid phone number! Please enter exactly 10 digits.")
             continue
         phone = int(phone_input)
         break
@@ -133,7 +240,7 @@ def add_student():
         "roll": roll,
         "name": name,
         "branch": branch,
-        "phone": phone
+        "phone": phone,
     }
 
     students.append(student)
@@ -229,10 +336,10 @@ def update_student():
     if new_branch:
         student["branch"] = new_branch
     if new_phone:
-        if new_phone.isdigit():
+        if new_phone.isdigit() and len(new_phone) == 10:
             student["phone"] = int(new_phone)
         else:
-            print("Invalid phone format entered. Phone number remained unchanged.")
+            print("Invalid phone format entered (must be 10 digits). Phone number remained unchanged.")
 
     db["students"] = students
     save_database(db)
@@ -261,28 +368,11 @@ def delete_student():
         print("Deletion cancelled.")
         return
 
-    # Delete student
-    db["students"] = [s for s in students if s.get("roll") != roll]
-
-    # Cascade delete from results and attendance if present
-    results = db.get("results", {})
-    if isinstance(results, dict):
-        for subject, marks_dict in results.items():
-            if isinstance(marks_dict, dict) and str(roll) in marks_dict:
-                del marks_dict[str(roll)]
-
-    attendance = db.get("attendance", {})
-    if isinstance(attendance, dict):
-        for date_str, daily in attendance.items():
-            if isinstance(daily, dict):
-                for subj, logs in list(daily.items()):
-                    if isinstance(logs, dict) and str(roll) in logs:
-                        del logs[str(roll)]
-                    elif subj == str(roll):
-                        del daily[subj]
-
-    save_database(db)
-    print(f"SUCCESS: Student with Roll No {roll} was deleted and database was updated!")
+    _, account_removed = delete_student_by_roll(roll)
+    msg = f"SUCCESS: Student with Roll No {roll} was deleted"
+    if account_removed:
+        msg += " along with their portal account"
+    print(msg + "!")
 
 
 def launch_web_portal():
@@ -302,15 +392,23 @@ def launch_web_portal():
 
 
 def main():
+    parser = argparse.ArgumentParser(description="EduPortal Python CLI")
+    parser.add_argument("--reset-admin", action="store_true", help="Reset the administrator password")
+    args = parser.parse_args()
+
+    if args.reset_admin:
+        ok = reset_admin_password_cli()
+        raise SystemExit(0 if ok else 1)
+
     print("\nWelcome to EduPortal Student Management System!")
     print(f"Connected to JSON Database: {DB_FILE}")
 
     while True:
         intro()
-        choice_input = input("Enter Your Choice (1 - 7): ").strip()
+        choice_input = input("Enter Your Choice (1 - 8): ").strip()
 
         if not choice_input.isdigit():
-            print("Please enter a valid menu number (1 to 7).")
+            print("Please enter a valid menu number (1 to 8).")
             continue
 
         choice = int(choice_input)
@@ -328,10 +426,12 @@ def main():
         elif choice == 6:
             launch_web_portal()
         elif choice == 7:
+            reset_admin_password_cli()
+        elif choice == 8:
             print("\nThank you for using EduPortal Student Management System. Goodbye!\n")
             break
         else:
-            print("Invalid choice! Please select 1 to 7.")
+            print("Invalid choice! Please select 1 to 8.")
 
 
 if __name__ == "__main__":

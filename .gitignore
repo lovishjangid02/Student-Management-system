@@ -4,3 +4,7 @@ __pycache__/
 *.tmp
 .DS_Store
 Thumbs.db
+data/accounts.json
+data/secret.key
+.pytest_cache/
+tests/.tmp/
