@@ -1,145 +1,45 @@
 """
 EduPortal - Student Management System (Python CLI & Database Manager)
-Connects directly with data/database.json and data/accounts.json for persistent
-records and interoperability with the Web Portal.
+Connects directly to Supabase Postgres via db_store.py for persistent records
+and interoperability with the Web Portal.
 """
 
 import argparse
 import getpass
-import json
 import os
 import sys
 import webbrowser
-from datetime import datetime, timezone
 
-from werkzeug.security import generate_password_hash
+from dotenv import load_dotenv
 
-# Locate the database file path relative to this script
+from db_store import REQUIRED_DB_ENV_VARS, SupabaseStore, validate_required_env
+
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if os.path.basename(SCRIPT_DIR) == "Student-Management-System":
     PROJECT_DIR = SCRIPT_DIR
 else:
     PROJECT_DIR = os.path.join(SCRIPT_DIR, "Student-Management-System")
 
-DATA_DIR = os.path.join(PROJECT_DIR, "data")
-DB_FILE = os.path.join(DATA_DIR, "database.json")
-ACCOUNTS_FILE = os.path.join(DATA_DIR, "accounts.json")
+if os.environ.get("EDUPORTAL_SKIP_DOTENV") != "1":
+    load_dotenv(os.path.join(PROJECT_DIR, ".env"))
+
 APP_PY = os.path.join(PROJECT_DIR, "app.py")
 
-DEFAULT_DB = {
-    "students": [
-        {"roll": 101, "name": "Aarav Sharma", "branch": "Computer Science", "phone": 9876543210},
-        {"roll": 102, "name": "Diya Patel", "branch": "Information Technology", "phone": 9812345678},
-        {"roll": 103, "name": "Rohan Das", "branch": "Electronics", "phone": 9001122334},
-        {"roll": 104, "name": "Ananya Iyer", "branch": "Mechanical Engineering", "phone": 9112233445},
-    ],
-    "attendance": {},
-    "results": {},
-    "adminProfile": {
-        "name": "Administrator",
-        "role": "Academic Administrator",
-        "department": "Computer Science & Engineering",
-        "email": "",
-    },
-}
+
+def get_store():
+    validate_required_env(REQUIRED_DB_ENV_VARS)
+    return SupabaseStore()
 
 
-def _atomic_write_json(path, data):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    temp_file = path + ".tmp"
-    with open(temp_file, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
-    os.replace(temp_file, path)
+def delete_student_by_roll(roll, store=None):
+    """Deletes a student from Supabase (cascades attendance/results) and student accounts."""
+    db = store or get_store()
+    return db.delete_student(roll)
 
 
-def load_database(db_file=DB_FILE):
-    """Loads student records and database from the JSON file."""
-    if not os.path.exists(db_file):
-        save_database(DEFAULT_DB, db_file=db_file)
-        return json.loads(json.dumps(DEFAULT_DB))
-
-    try:
-        with open(db_file, "r", encoding="utf-8") as f:
-            data = json.load(f)
-            if "students" not in data:
-                data["students"] = []
-            return data
-    except Exception as e:
-        print(f"Notice: Error reading database file ({e}). Starting with default structure.")
-        return json.loads(json.dumps(DEFAULT_DB))
-
-
-def save_database(data, db_file=DB_FILE):
-    """Saves the database to the JSON file safely."""
-    try:
-        _atomic_write_json(db_file, data)
-    except Exception as e:
-        print(f"Error saving to {db_file}: {e}")
-
-
-def remove_student_account(roll, accounts_file=ACCOUNTS_FILE):
-    """Removes a student's active/pending account and lockout entry from accounts.json."""
-    if not os.path.exists(accounts_file):
-        return False
-    try:
-        with open(accounts_file, "r", encoding="utf-8") as f:
-            accounts = json.load(f)
-    except Exception as e:
-        print(f"Notice: Could not read {accounts_file}: {e}")
-        return False
-
-    roll_str = str(roll)
-    changed = False
-    if isinstance(accounts.get("students"), dict) and roll_str in accounts["students"]:
-        del accounts["students"][roll_str]
-        changed = True
-    if isinstance(accounts.get("pending"), dict) and roll_str in accounts["pending"]:
-        del accounts["pending"][roll_str]
-        changed = True
-    if isinstance(accounts.get("login_attempts"), dict) and f"student:{roll}" in accounts["login_attempts"]:
-        del accounts["login_attempts"][f"student:{roll}"]
-        changed = True
-
-    if changed:
-        _atomic_write_json(accounts_file, accounts)
-    return changed
-
-
-def delete_student_by_roll(roll, db_file=DB_FILE, accounts_file=ACCOUNTS_FILE):
-    """Deletes a student from database.json (with attendance/results cascade) and accounts.json."""
-    db = load_database(db_file=db_file)
-    students = db.get("students", [])
-    target = next((s for s in students if s.get("roll") == roll), None)
-    if not target:
-        return None, False
-
-    db["students"] = [s for s in students if s.get("roll") != roll]
-
-    results = db.get("results", {})
-    if isinstance(results, dict):
-        for subject, marks_dict in results.items():
-            if isinstance(marks_dict, dict) and str(roll) in marks_dict:
-                del marks_dict[str(roll)]
-    elif isinstance(results, list):
-        db["results"] = [r for r in results if r.get("roll") != roll]
-
-    attendance = db.get("attendance", {})
-    if isinstance(attendance, dict):
-        for date_str, daily in attendance.items():
-            if isinstance(daily, dict):
-                for subj, logs in list(daily.items()):
-                    if isinstance(logs, dict) and str(roll) in logs:
-                        del logs[str(roll)]
-                    elif subj == str(roll):
-                        del daily[subj]
-
-    save_database(db, db_file=db_file)
-    account_removed = remove_student_account(roll, accounts_file=accounts_file)
-    return target, account_removed
-
-
-def reset_admin_password_cli(accounts_file=ACCOUNTS_FILE, new_password=None, new_admin_id=None):
-    """Resets the administrator password in accounts.json."""
+def reset_admin_password_cli(new_password=None, new_admin_id=None, store=None):
+    """Resets the administrator password in Supabase Postgres."""
+    db = store or get_store()
     if new_password is None:
         pw1 = getpass.getpass("Enter new admin password (min 6 chars): ")
         pw2 = getpass.getpass("Confirm new admin password: ")
@@ -148,33 +48,13 @@ def reset_admin_password_cli(accounts_file=ACCOUNTS_FILE, new_password=None, new
             return False
         new_password = pw1
 
-    if len(new_password) < 6:
-        print("Password must be at least 6 characters long.")
+    try:
+        admin_id = db.reset_admin_password(new_password, new_admin_id=new_admin_id)
+        print(f"SUCCESS: Password updated for admin '{admin_id}'.")
+        return True
+    except ValueError as exc:
+        print(f"Error: {exc}")
         return False
-
-    if os.path.exists(accounts_file):
-        with open(accounts_file, "r", encoding="utf-8") as f:
-            accounts = json.load(f)
-    else:
-        accounts = {"admin": {}, "students": {}, "pending": {}, "login_attempts": {}}
-
-    admin_obj = accounts.setdefault("admin", {})
-    if new_admin_id:
-        admin_obj["id"] = new_admin_id.strip()
-    elif not admin_obj.get("id"):
-        admin_obj["id"] = os.environ.get("ADMIN_ID", "admin").strip() or "admin"
-
-    admin_obj["password_hash"] = generate_password_hash(new_password)
-    admin_obj["updated_at"] = datetime.now(timezone.utc).isoformat()
-
-    attempts = accounts.setdefault("login_attempts", {})
-    for key in list(attempts.keys()):
-        if key.startswith("admin:"):
-            del attempts[key]
-
-    _atomic_write_json(accounts_file, accounts)
-    print(f"SUCCESS: Password updated for admin '{admin_obj['id']}'.")
-    return True
 
 
 def intro():
@@ -192,10 +72,8 @@ def intro():
     print("=" * 50)
 
 
-def add_student():
+def add_student(store):
     print("\n" + "-" * 20 + " Add New Student " + "-" * 20)
-    db = load_database()
-    students = db.get("students", [])
 
     while True:
         roll_input = input("Enter Roll No (or 'c' to cancel): ").strip()
@@ -208,7 +86,7 @@ def add_student():
             continue
 
         roll = int(roll_input)
-        if any(s.get("roll") == roll for s in students):
+        if store.get_student(roll):
             print(f"Roll number {roll} already exists in database! Please enter a unique roll number.")
             continue
 
@@ -236,25 +114,15 @@ def add_student():
         phone = int(phone_input)
         break
 
-    student = {
-        "roll": roll,
-        "name": name,
-        "branch": branch,
-        "phone": phone,
-    }
-
-    students.append(student)
-    db["students"] = students
-    save_database(db)
-    print(f"\nSUCCESS: Student '{name}' (Roll No: {roll}) saved successfully to database.json!")
+    store.add_student(roll, name, branch, phone)
+    print(f"\nSUCCESS: Student '{name}' (Roll No: {roll}) saved to Supabase Postgres!")
 
 
-def view_students():
+def view_students(store):
     print("\n" + "=" * 70)
     print("                       REGISTERED STUDENTS LIST")
     print("=" * 70)
-    db = load_database()
-    students = db.get("students", [])
+    students = store.list_students()
 
     if not students:
         print("No student records found in database!")
@@ -264,32 +132,21 @@ def view_students():
     print(f"{'Roll No':<10} | {'Name':<24} | {'Branch':<20} | {'Phone':<12}")
     print("-" * 75)
     for s in students:
-        roll_str = str(s.get("roll", ""))
-        name_str = str(s.get("name", ""))
-        branch_str = str(s.get("branch", ""))
-        phone_str = str(s.get("phone", ""))
-        print(f"{roll_str:<10} | {name_str:<24} | {branch_str:<20} | {phone_str:<12}")
+        print(f"{str(s.get('roll', '')):<10} | {str(s.get('name', '')):<24} | {str(s.get('branch', '')):<20} | {str(s.get('phone', '')):<12}")
 
     print("-" * 75)
     print(f"Total Students: {len(students)}")
     print("=" * 70)
 
 
-def search_student():
+def search_student(store):
     print("\n" + "-" * 20 + " Search Student " + "-" * 20)
-    db = load_database()
-    students = db.get("students", [])
-
     query = input("Enter Roll No or Student Name to search: ").strip()
     if not query:
         print("Search query cannot be empty.")
         return
 
-    matches = []
-    for s in students:
-        if str(s.get("roll", "")) == query or query.lower() in s.get("name", "").lower():
-            matches.append(s)
-
+    matches = store.list_students(search=query)
     if not matches:
         print(f"No student found matching '{query}'.")
         return
@@ -304,19 +161,15 @@ def search_student():
         print("-" * 60)
 
 
-def update_student():
+def update_student(store):
     print("\n" + "-" * 20 + " Update Student Details " + "-" * 20)
-    db = load_database()
-    students = db.get("students", [])
-
     roll_input = input("Enter Roll No of student to update: ").strip()
     if not roll_input.isdigit():
         print("Invalid roll number input.")
         return
 
     roll = int(roll_input)
-    student = next((s for s in students if s.get("roll") == roll), None)
-
+    student = store.get_student(roll)
     if not student:
         print(f"Student with Roll No {roll} not found in database.")
         return
@@ -327,38 +180,30 @@ def update_student():
     print(f"3. Phone  : {student.get('phone')}")
     print("(Press Enter to keep current value)\n")
 
-    new_name = input(f"Enter new Name [{student.get('name')}]: ").strip()
-    new_branch = input(f"Enter new Branch [{student.get('branch')}]: ").strip()
-    new_phone = input(f"Enter new Phone [{student.get('phone')}]: ").strip()
+    new_name = input(f"Enter new Name [{student.get('name')}]: ").strip() or student["name"]
+    new_branch = input(f"Enter new Branch [{student.get('branch')}]: ").strip() or student["branch"]
+    new_phone_str = input(f"Enter new Phone [{student.get('phone')}]: ").strip()
 
-    if new_name:
-        student["name"] = new_name
-    if new_branch:
-        student["branch"] = new_branch
-    if new_phone:
-        if new_phone.isdigit() and len(new_phone) == 10:
-            student["phone"] = int(new_phone)
+    phone = int(student["phone"])
+    if new_phone_str:
+        if new_phone_str.isdigit() and len(new_phone_str) == 10:
+            phone = int(new_phone_str)
         else:
             print("Invalid phone format entered (must be 10 digits). Phone number remained unchanged.")
 
-    db["students"] = students
-    save_database(db)
-    print(f"SUCCESS: Student details for Roll No {roll} updated in database.json!")
+    store.update_student(roll, new_name, new_branch, phone)
+    print(f"SUCCESS: Student details for Roll No {roll} updated in Supabase Postgres!")
 
 
-def delete_student():
+def delete_student(store):
     print("\n" + "-" * 20 + " Delete Student " + "-" * 20)
-    db = load_database()
-    students = db.get("students", [])
-
     roll_input = input("Enter Roll No to Delete: ").strip()
     if not roll_input.isdigit():
         print("Invalid input! Please enter a numeric roll number.")
         return
 
     roll = int(roll_input)
-    target = next((s for s in students if s.get("roll") == roll), None)
-
+    target = store.get_student(roll)
     if not target:
         print(f"Student with Roll No {roll} not found!")
         return
@@ -368,7 +213,7 @@ def delete_student():
         print("Deletion cancelled.")
         return
 
-    _, account_removed = delete_student_by_roll(roll)
+    _, account_removed = delete_student_by_roll(roll, store=store)
     msg = f"SUCCESS: Student with Roll No {roll} was deleted"
     if account_removed:
         msg += " along with their portal account"
@@ -394,14 +239,22 @@ def launch_web_portal():
 def main():
     parser = argparse.ArgumentParser(description="EduPortal Python CLI")
     parser.add_argument("--reset-admin", action="store_true", help="Reset the administrator password")
+    parser.add_argument("--admin-id", type=str, default=None, help="Optionally update admin ID during reset")
+    parser.add_argument("--password", type=str, default=None, help="New admin password (for --reset-admin)")
     args = parser.parse_args()
 
+    try:
+        store = get_store()
+    except RuntimeError as exc:
+        print(f"Configuration error: {exc}")
+        raise SystemExit(1)
+
     if args.reset_admin:
-        ok = reset_admin_password_cli()
+        ok = reset_admin_password_cli(new_password=args.password, new_admin_id=args.admin_id, store=store)
         raise SystemExit(0 if ok else 1)
 
     print("\nWelcome to EduPortal Student Management System!")
-    print(f"Connected to JSON Database: {DB_FILE}")
+    print("Connected to Supabase Postgres.")
 
     while True:
         intro()
@@ -414,19 +267,19 @@ def main():
         choice = int(choice_input)
 
         if choice == 1:
-            add_student()
+            add_student(store)
         elif choice == 2:
-            view_students()
+            view_students(store)
         elif choice == 3:
-            search_student()
+            search_student(store)
         elif choice == 4:
-            update_student()
+            update_student(store)
         elif choice == 5:
-            delete_student()
+            delete_student(store)
         elif choice == 6:
             launch_web_portal()
         elif choice == 7:
-            reset_admin_password_cli()
+            reset_admin_password_cli(store=store)
         elif choice == 8:
             print("\nThank you for using EduPortal Student Management System. Goodbye!\n")
             break

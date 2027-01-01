@@ -369,11 +369,13 @@ function bindLoginPage() {
         }
 
         if (alertBox && alertText) {
-            alertText.textContent = result.message || "Invalid credentials. Please try again.";
+            if (result.serverError || result.status === 0 || result.status >= 500 || !result.message) {
+                alertText.textContent = "Server error";
+            } else {
+                alertText.textContent = result.message;
+            }
             alertBox.style.display = "flex";
         }
-        identifierInput.classList.add("is-invalid");
-        passwordInput.classList.add("is-invalid");
     });
 
     [identifierInput, passwordInput].forEach((input) => {
