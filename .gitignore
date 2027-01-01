@@ -8,3 +8,5 @@ data/accounts.json
 data/secret.key
 .pytest_cache/
 tests/.tmp/
+
+.env
