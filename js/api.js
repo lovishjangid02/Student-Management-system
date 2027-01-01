@@ -49,20 +49,28 @@
                     headers: { "Accept": "application/json" }
                 });
                 if (!res.ok) {
-                    this.authState = { authenticated: false, role: null, user: null };
+                    this.csrfToken = "";
+                    this.authState = { authenticated: false, role: null, user: null, serverError: true };
                     return this.authState;
                 }
                 const data = await res.json();
-                this.csrfToken = data.csrfToken || "";
+                if (!data || typeof data !== "object" || typeof data.csrfToken !== "string") {
+                    this.csrfToken = "";
+                    this.authState = { authenticated: false, role: null, user: null, serverError: true };
+                    return this.authState;
+                }
+                this.csrfToken = data.csrfToken;
                 this.authState = {
                     authenticated: Boolean(data.authenticated),
                     role: data.role || null,
-                    user: data.user || null
+                    user: data.user || null,
+                    serverError: false
                 };
                 return this.authState;
             } catch (err) {
                 console.error("[EduPortal] Failed to check session:", err);
-                this.authState = { authenticated: false, role: null, user: null };
+                this.csrfToken = "";
+                this.authState = { authenticated: false, role: null, user: null, serverError: true };
                 return this.authState;
             }
         },
@@ -99,7 +107,15 @@
             const isMutation = ["POST", "PUT", "PATCH", "DELETE"].includes(method);
 
             if (isMutation && !this.csrfToken) {
-                await this.refreshAuthState();
+                const state = await this.refreshAuthState();
+                if (!this.csrfToken || (state && state.serverError)) {
+                    return {
+                        ok: false,
+                        status: 0,
+                        serverError: true,
+                        data: { success: false, message: "Server error" }
+                    };
+                }
             }
 
             const headers = Object.assign(
@@ -114,21 +130,48 @@
                 headers["X-CSRF-Token"] = this.csrfToken;
             }
 
-            const res = await fetch(`${this.baseUrl}${path}`, {
-                method,
-                credentials: "same-origin",
-                headers,
-                body: options.body !== undefined ? JSON.stringify(options.body) : undefined
-            });
+            let res;
+            try {
+                res = await fetch(`${this.baseUrl}${path}`, {
+                    method,
+                    credentials: "same-origin",
+                    headers,
+                    body: options.body !== undefined ? JSON.stringify(options.body) : undefined
+                });
+            } catch (err) {
+                return {
+                    ok: false,
+                    status: 0,
+                    serverError: true,
+                    data: { success: false, message: "Server error" }
+                };
+            }
 
-            let data = {};
+            let data = null;
+            let parseFailed = false;
             try {
                 data = await res.json();
             } catch (e) {
-                data = { success: false, message: "Invalid server response" };
+                parseFailed = true;
             }
 
-            if (data && data.csrfToken) {
+            const isUnexpected =
+                parseFailed ||
+                !data ||
+                typeof data !== "object" ||
+                res.status >= 500 ||
+                (res.status === 404 && path.startsWith("/api/auth/"));
+
+            if (isUnexpected) {
+                return {
+                    ok: false,
+                    status: res.status,
+                    serverError: true,
+                    data: { success: false, message: "Server error" }
+                };
+            }
+
+            if (data.csrfToken) {
                 this.csrfToken = data.csrfToken;
             }
 
@@ -136,7 +179,7 @@
                 window.location.href = "./login.html";
             }
 
-            return { ok: res.ok, status: res.status, data };
+            return { ok: res.ok, status: res.status, serverError: false, data };
         },
 
         // ---------------------------------------------------------
@@ -144,7 +187,7 @@
         // ---------------------------------------------------------
 
         async login(role, identifier, password) {
-            const { ok, status, data } = await this.request("/api/auth/login", {
+            const { ok, status, serverError, data } = await this.request("/api/auth/login", {
                 method: "POST",
                 body: { role, identifier, password },
                 skipAuthRedirect: true
@@ -152,7 +195,7 @@
             if (ok && data.success) {
                 await this.refreshAuthState();
             }
-            return { ok, status, ...data };
+            return { ok, status, serverError: Boolean(serverError), ...data };
         },
 
         async logout() {

@@ -1,122 +1,90 @@
 # EduPortal - Student Management System
 
-A full-featured **Student Management System** with role-based authentication (Admin and Student portals), a Flask REST API backend, a persistent JSON database (`data/database.json`), and an interactive Python CLI (`student_management_system.py`).
+A full-featured **Student Management System** with role-based authentication (Admin and Student portals), a Flask REST API backend deployed on Vercel, a persistent **Supabase Postgres** database, and an interactive Python CLI (`student_management_system.py`).
 
 ---
 
 ## Features
 
 - **Role-Based Authentication & Security**:
-  - **Server-Side Sessions**: Flask sessions using `HttpOnly`, `SameSite=Lax` cookies with a persistent secret key in `data/secret.key`.
-  - **Password Hashing**: Passwords are hashed using `werkzeug.security` (`generate_password_hash` / `check_password_hash`) and stored in `data/accounts.json`.
+  - **Server-Side Sessions**: Flask sessions using `HttpOnly`, `SameSite=Lax` cookies (`Secure` automatically enabled on HTTPS / Vercel).
+  - **Password Hashing**: Passwords are hashed using `werkzeug.security` (`generate_password_hash` / `check_password_hash`) and stored in Supabase Postgres.
+  - **Row Level Security (RLS)**: Enabled on all Supabase tables with no public policies; only the server uses `SUPABASE_SECRET_KEY`.
   - **CSRF Protection**: State-changing API requests (`POST`, `PUT`, `DELETE`) require a valid session `X-CSRF-Token` header.
   - **Brute-Force Lockout**: 5 consecutive failed login attempts lock login for that account for 5 minutes.
-  - **Protected Files & Pages**: `data/`, `.py` source files, and internal files cannot be downloaded over HTTP; admin pages redirect non-admin users server-side.
+  - **Protected Files & Pages**: Source files (`app.py`, `db_store.py`, `student_management_system.py`), SQL migrations, configs, and tests return `404` over HTTP; admin pages redirect non-admin users server-side.
 - **Admin Portal**:
-  - **Dashboard**: Live metrics for total students, branches, grades, and attendance percentage.
-  - **Students Directory**: Search, branch filtering, adding, editing, and deleting students (deleting a student also removes their login account).
+  - **Dashboard**: Live metrics (`Total Students`, `Overall Attendance`, `Branches Active`, `Grades Logged`) and 4 Chart.js analytics charts.
+  - **Students Directory**: Search, branch filtering, adding, editing, and deleting students (deleting a student cascades to attendance, results, and their login account).
   - **Attendance Tracker**: Daily subject-wise attendance with bulk "Mark All" controls.
   - **Gradebook & Results**: Subject marks entry (`0-100`) with automatic letter grades (`O`, `A+`, `A`, `B+`, `B`, `C`, `F`).
   - **Accounts & Approvals (`accounts.html`)**: Review pending student registrations (showing stored vs. submitted details side-by-side when a roll number already exists), approve/reject registrations, reset student passwords, and remove accounts.
-  - **Profile Settings (`profile.html`)**: Manage administrator profile info, change the admin password on the server, and reset data.
+  - **Profile Settings (`profile.html`)**: Manage administrator profile info, change the admin password, and reset data.
 - **Student Self-Service Portal (`student.html` & `register.html`)**:
   - **Self-Registration**: Students register with roll number, name, branch, 10-digit phone number, and password; accounts remain `"pending"` until approved by an admin.
   - **Student Dashboard**: Students log in with their roll number and password to view only their own profile, attendance percentage/logs, and marks/grades, and can change their password.
 - **Interactive Python CLI (`student_management_system.py`)**:
-  - Shares `data/database.json` and `data/accounts.json` with the web portal.
-  - Deleting a student via CLI also removes their login/pending account.
+  - Connects to the same Supabase Postgres database via `db_store.py`.
 
 ---
 
-## Quick Start
+## Setup & Deployment
 
 ### 1. Requirements
-- Python 3.8+ (Python 3.14+ supported)
-- Dependencies: `Flask` (and `pytest` for running tests)
+- Python 3.11+ (Python 3.14 supported)
+- Dependencies (`requirements.txt`): `Flask`, `Werkzeug`, `httpx`, `python-dotenv` (plus `pytest` for tests)
 
 ```bash
-pip install flask pytest
+pip install -r requirements.txt
 ```
 
-### 2. First-Run Admin Setup & Starting the Server
+### 2. Supabase Database Setup
+1. Create a Supabase project.
+2. Open the **SQL Editor** in Supabase and run [`sql/001_init.sql`](sql/001_init.sql).
+3. In **Project Settings → API**, copy:
+   - **Project URL** (`SUPABASE_URL`)
+   - **Secret key** (`SUPABASE_SECRET_KEY`, `sb_secret_...` or service role key — server-side only, never expose publicly)
 
-On first run, `app.py` creates `data/secret.key` and `data/accounts.json`. You can provide initial admin credentials via environment variables:
+### 3. Required Environment Variables
+All 5 environment variables are required at startup (missing any fails with an explicit error):
 
-```bash
-# PowerShell example
-$env:ADMIN_ID = "admin"
+- `SUPABASE_URL`
+- `SUPABASE_SECRET_KEY`
+- `SECRET_KEY` (long random string for signing Flask session cookies)
+- `ADMIN_ID` (admin login email; used only if no admin exists yet)
+- `ADMIN_PASSWORD` (initial admin password; used only if no admin exists yet)
+
+### 4. Local Run
+
+```powershell
+$env:SUPABASE_URL = "https://your-project.supabase.co"
+$env:SUPABASE_SECRET_KEY = "sb_secret_..."
+$env:SECRET_KEY = "your-long-random-secret-key"
+$env:ADMIN_ID = "admin@example.com"
 $env:ADMIN_PASSWORD = "YourStrongPassword"
 python app.py
 ```
 
-If `ADMIN_PASSWORD` is not set on first run, a random password is generated and printed once to the console.
+Open `http://127.0.0.1:5000` in your browser.
 
-Open the portal in your browser at:
-```
-http://127.0.0.1:5000
-```
+### 5. Resetting the Admin Password
 
-### 3. Resetting the Admin Password
-
-If you forget the admin password or want to rotate it from the command line:
+With `SUPABASE_URL` and `SUPABASE_SECRET_KEY` set in the environment:
 
 ```bash
 python app.py --reset-admin
 ```
-Or interactively via `python student_management_system.py --reset-admin` (or option `7` in the CLI menu).
+Or via the CLI: `python student_management_system.py --reset-admin` (or menu option `7`).
 
-### 4. Running the Python CLI
-
-```bash
-python student_management_system.py
-```
-
----
-
-## Project Structure
-
-```
-Student-Management-System/
-├── app.py                        # Flask backend, auth, RBAC, CSRF & static allowlist
-├── student_management_system.py  # Python CLI database & account manager
-├── data/
-│   ├── database.json             # Students, attendance, results & admin profile
-│   ├── accounts.json             # Hashed credentials, pending registrations & lockouts (gitignored)
-│   └── secret.key                # Flask session signing key (gitignored)
-├── js/
-│   ├── api.js                    # Fetch API client with session cookies & CSRF token
-│   ├── script.js                 # Session routing guard, login tabs & registration
-│   ├── validation.js             # Form input validation helpers
-│   ├── dashboard.js              # Admin dashboard metrics & recent students
-│   ├── students.js               # Student CRUD controller
-│   ├── attendance.js             # Daily attendance sheet controller
-│   ├── results.js                # Gradebook & marks controller
-│   ├── accounts.js               # Pending approvals & student account management
-│   ├── profile.js                # Admin profile, password change & reset controls
-│   └── student-portal.js         # Student self-service view & password change
-├── css/
-│   ├── style.css                 # Global theme & component styles
-│   └── dashboard.css             # Dashboard layout & table styles
-├── tests/
-│   └── test_security.py          # Security, RBAC, CSRF, lockout & account tests
-├── index.html                    # Landing page
-├── login.html                    # Admin / Student login portal
-├── register.html                 # Student self-registration page
-├── student.html                  # Student portal page
-├── dashboard.html                # Admin dashboard
-├── students.html                 # Admin students directory
-├── add-student.html              # Admin add student page
-├── edit-student.html             # Admin edit student page
-├── attendance.html               # Admin attendance sheet
-├── results.html                  # Admin gradebook
-├── accounts.html                 # Admin accounts & pending approvals
-├── profile.html                  # Admin profile & password settings
-└── README.md
-```
+### 6. Vercel Deployment
+- `vercel.json` routes all requests through `app.py` via `@vercel/python`, and `requirements.txt` installs Python dependencies.
+- Set all 5 environment variables (`SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `SECRET_KEY`, `ADMIN_ID`, `ADMIN_PASSWORD`) in **Vercel Project → Settings → Environment Variables** before deploying.
 
 ---
 
 ## Running Tests
+
+Tests run against an isolated in-memory mock Supabase transport (never touching production data):
 
 ```bash
 python -m pytest -v tests/test_security.py
